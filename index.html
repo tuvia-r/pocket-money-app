@@ -1,0 +1,1676 @@
+<!doctype html>
+<!--
+  Pocket Money Tracker — standalone kids' app edition
+
+  One self-contained HTML file: no build step, server, account, network
+  connection or external dependency. Open it in a browser and it behaves like
+  a small mobile app with Home / History / Goal / Parent views.
+
+  Data is kept in this browser's localStorage. In browsers that support the
+  File System Access API, the Parent view can also link a real JSON file on
+  the device and keep writing the data to it; elsewhere the same button falls
+  back to downloading/sharing the JSON file, because a web page may not write
+  to arbitrary device files silently.
+
+  Kept from the original pocket-money-tracker-rfid: family members,
+  per-member balance, income/expense categories, transaction history,
+  balance chart, and RFID/NFC card identification via Web NFC where
+  supported, with a manual card-ID fallback. Omitted: Firebase/Auth/
+  Firestore, invitations and photo uploads.
+-->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#6d28d9">
+<title>דמי כיס — Pocket Money</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #241b3a; --muted: #7a7390; --card: #ffffff; --line: #eee9fb;
+    --brand: #6d28d9; --good: #059669; --good-soft: #d1fae5;
+    --bad: #e11d48; --bad-soft: #ffe4e6; --gold: #f59e0b;
+    --shadow: 0 12px 32px rgba(76, 29, 149, .13);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    background:
+      radial-gradient(600px 400px at 15% -5%, #fde68a55, transparent 60%),
+      radial-gradient(700px 500px at 90% 0%, #f9a8d455, transparent 60%),
+      linear-gradient(180deg, #f5f0ff, #fdf7ff 55%, #fff7ed);
+    min-height: 100dvh;
+  }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; border: 0; background: none; color: inherit; }
+  .app { max-width: 480px; margin: 0 auto; padding: 18px 16px 104px; }
+  .view { display: none; animation: rise .28s ease both; }
+  .view.active { display: block; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  h1 { font-size: 1.55rem; margin: 2px 0 2px; letter-spacing: -.01em; }
+  h2 { font-size: 1.12rem; margin: 0 0 12px; }
+  .muted { color: var(--muted); font-size: .92rem; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .logo { font-size: 2rem; line-height: 1; }
+  .chips { display: flex; gap: 10px; overflow-x: auto; padding: 14px 2px 6px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 5px;
+    font-weight: 700; font-size: .9rem; padding: 4px 2px; opacity: .55; transition: .2s;
+  }
+  .chip .avatar {
+    width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+    color: #fff; font-size: 1.45rem; font-weight: 850; border: 3px solid transparent;
+    box-shadow: var(--shadow);
+  }
+  .chip[aria-pressed="true"] { opacity: 1; transform: translateY(-2px); }
+  .chip[aria-pressed="true"] .avatar { border-color: #fff; outline: 3px solid var(--gold); }
+  .wallet {
+    position: relative; overflow: hidden; border-radius: 30px; color: #fff;
+    padding: 24px 22px 20px; margin-top: 12px; box-shadow: var(--shadow);
+    background: linear-gradient(135deg, var(--member, #6d28d9), #db2777 130%);
+  }
+  .wallet::after {
+    content: "🪙"; position: absolute; inset-inline-end: 8px; top: -18px;
+    font-size: 7rem; opacity: .16; transform: rotate(18deg);
+  }
+  .wallet .label { opacity: .88; font-weight: 650; }
+  .balance { font-size: clamp(2.6rem, 13vw, 3.6rem); font-weight: 900; letter-spacing: -.03em; line-height: 1.05; }
+  .wallet .goal-mini { margin-top: 14px; position: relative; z-index: 1; }
+  .bar { height: 12px; border-radius: 999px; background: rgba(255,255,255,.28); overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #fde68a, #f59e0b); transition: width .6s ease; }
+  .bar.light { background: #f1eafd; }
+  .big-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+  .big-btn {
+    border-radius: 24px; padding: 18px 10px; font-size: 1.12rem; font-weight: 850;
+    display: flex; flex-direction: column; align-items: center; gap: 6px; box-shadow: var(--shadow);
+    transition: transform .12s;
+  }
+  .big-btn:active { transform: scale(.96); }
+  .big-btn .icon { font-size: 2rem; }
+  .big-btn.income { background: linear-gradient(150deg, #34d399, #059669); color: #fff; }
+  .big-btn.expense { background: linear-gradient(150deg, #fb7185, #e11d48); color: #fff; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 26px;
+    box-shadow: var(--shadow); padding: 18px; margin-top: 16px;
+  }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .link-btn { color: var(--brand); font-weight: 800; padding: 4px; }
+  .tx { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+  .tx:first-of-type { border-top: 0; }
+  .tx-icon {
+    width: 48px; height: 48px; flex: 0 0 48px; border-radius: 16px; display: grid;
+    place-items: center; font-size: 1.45rem; background: #f5f0ff;
+  }
+  .tx-main { flex: 1; min-width: 0; }
+  .tx-title { font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tx-amount { font-weight: 900; white-space: nowrap; font-size: 1.05rem; }
+  .tx-amount.income { color: var(--good); } .tx-amount.expense { color: var(--bad); }
+  .icon-btn { color: var(--muted); font-size: 1.05rem; padding: 8px; }
+  .empty { text-align: center; color: var(--muted); padding: 28px 12px; font-size: 1.02rem; }
+  .empty .big { font-size: 2.6rem; display: block; margin-bottom: 8px; }
+  .filters { display: grid; grid-template-columns: 1fr 128px; gap: 10px; }
+  input[type="text"], input[type="number"], input[type="date"], input[type="time"], input[type="search"], select {
+    width: 100%; border: 2px solid var(--line); border-radius: 16px; background: #fff;
+    color: var(--ink); padding: 12px 14px; outline: none;
+  }
+  input:focus, select:focus { border-color: #c4b5fd; }
+  label { display: block; font-weight: 750; margin: 14px 0 6px; font-size: .95rem; }
+  .btn {
+    border-radius: 999px; padding: 12px 18px; font-weight: 850; background: #f1eafd; color: var(--brand);
+    display: inline-flex; align-items: center; gap: 7px; justify-content: center;
+  }
+  .btn.primary { background: var(--brand); color: #fff; }
+  .btn.good { background: var(--good); color: #fff; }
+  .btn.danger { background: var(--bad-soft); color: var(--bad); }
+  .btn.block { width: 100%; margin-top: 12px; }
+  .btn:active { transform: scale(.97); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .stat { background: #faf7ff; border: 1px solid var(--line); border-radius: 20px; padding: 14px; }
+  .stat .value { font-size: 1.45rem; font-weight: 900; margin-top: 2px; }
+  .value.good { color: var(--good); } .value.bad { color: var(--bad); }
+  .chart { width: 100%; height: 140px; display: block; }
+  .goal-hero { text-align: center; padding: 8px 0 2px; }
+  .goal-emoji { font-size: 4.2rem; line-height: 1.1; }
+  .goal-name { font-size: 1.4rem; font-weight: 900; }
+  .goal-numbers { font-size: 1.05rem; color: var(--muted); margin: 4px 0 14px; }
+  .goal-numbers b { color: var(--ink); font-size: 1.25rem; }
+  .member-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .member-row:first-of-type { border-top: 0; }
+  .avatar-sm {
+    width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%; display: grid;
+    place-items: center; color: #fff; font-weight: 850; font-size: 1.15rem;
+  }
+  .note { color: var(--muted); font-size: .92rem; line-height: 1.6; }
+  .file-status {
+    border-radius: 16px; padding: 12px 14px; background: #fffbeb; border: 1px solid #fde68a;
+    font-size: .94rem; line-height: 1.55;
+  }
+  .file-status.ok { background: var(--good-soft); border-color: #6ee7b7; }
+  nav.bottom {
+    position: fixed; bottom: 0; inset-inline: 0; margin-inline: auto; max-width: 480px;
+    background: rgba(255,255,255,.92); backdrop-filter: blur(14px);
+    border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, 1fr);
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); z-index: 20;
+  }
+  nav.bottom button {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    font-size: .82rem; font-weight: 750; color: var(--muted); padding: 7px 2px; border-radius: 16px;
+  }
+  nav.bottom button .icon { line-height: 0; }
+  nav.bottom button svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .scan-profile {
+    display: inline-flex; align-items: center; gap: 7px; border: 1.5px solid #ddd6fe;
+    background: rgba(255,255,255,.75); color: var(--brand); border-radius: 999px;
+    padding: 9px 14px; font-weight: 800; box-shadow: var(--shadow);
+  }
+  .scan-profile svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  .scan-profile:active { transform: scale(.96); }
+  nav.bottom button[aria-current="page"] { color: var(--brand); background: #f1eafd; }
+  .sheet-backdrop {
+    position: fixed; inset: 0; background: rgba(36, 27, 58, .45); z-index: 30;
+    display: none; align-items: flex-end; justify-content: center;
+  }
+  .sheet-backdrop.open { display: flex; }
+  .sheet {
+    background: #fff; width: min(480px, 100%); max-height: 92dvh; overflow-y: auto;
+    border-radius: 30px 30px 0 0; padding: 14px 20px calc(20px + env(safe-area-inset-bottom));
+    animation: sheet-up .3s ease both;
+  }
+  @keyframes sheet-up { from { transform: translateY(60px); opacity: .4; } to { transform: none; opacity: 1; } }
+  .grab { width: 46px; height: 5px; border-radius: 999px; background: var(--line); margin: 0 auto 14px; }
+  .amount-display { text-align: center; margin: 6px 0 2px; }
+  .amount-display input {
+    border: 0; text-align: center; font-size: 3rem; font-weight: 900; width: 100%;
+    padding: 2px; color: var(--ink); background: transparent;
+  }
+  .quick { display: flex; gap: 9px; justify-content: center; flex-wrap: wrap; margin: 10px 0 4px; }
+  .quick button {
+    border: 2px solid var(--line); border-radius: 999px; padding: 9px 16px; font-weight: 850; background: #fff;
+  }
+  .quick button:active { transform: scale(.94); }
+  .cats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
+  .cat {
+    border: 2px solid var(--line); border-radius: 20px; padding: 13px 4px; background: #fff;
+    display: flex; flex-direction: column; align-items: center; gap: 4px; font-weight: 750; font-size: .92rem;
+  }
+  .cat .icon { font-size: 1.8rem; }
+  .cat[aria-pressed="true"] { border-color: var(--brand); background: #f1eafd; }
+  #toast {
+    position: fixed; bottom: 96px; inset-inline: 16px; margin-inline: auto; max-width: 440px; z-index: 50;
+    background: var(--ink); color: #fff; border-radius: 18px; padding: 14px 18px; text-align: center;
+    font-weight: 750; box-shadow: var(--shadow); opacity: 0; pointer-events: none;
+    transform: translateY(10px); transition: .25s;
+  }
+  #toast.show { opacity: 1; transform: none; }
+  .fx { position: fixed; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
+  .fx span { position: absolute; top: -40px; animation: fall linear forwards; }
+  @keyframes fall { to { transform: translateY(110dvh) rotate(560deg); opacity: .9; } }
+  .hidden { display: none !important; }
+  .pending {
+    border: 2px dashed var(--gold); background: linear-gradient(150deg,#fffbeb,#fff7ed);
+    border-radius: 26px; padding: 18px; margin-top: 16px; box-shadow: var(--shadow);
+    animation: pending-pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes pending-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.015); } }
+  .pending-amount { font-size: 2rem; font-weight: 900; }
+  .approve-overlay {
+    position: fixed; inset: 0; z-index: 70; display: none; place-items: center;
+    background: rgba(36,27,58,.72); backdrop-filter: blur(6px); color: #fff; text-align: center; padding: 24px;
+  }
+  .approve-overlay.open { display: grid; }
+  .scan-rings { position: relative; width: 190px; height: 190px; margin: 0 auto 18px; display: grid; place-items: center; }
+  .scan-rings::before, .scan-rings::after {
+    content: ""; position: absolute; inset: 0; border-radius: 50%; border: 4px solid #fbbf24;
+    animation: ring 1.5s ease-out infinite;
+  }
+  .scan-rings::after { animation-delay: .75s; }
+  @keyframes ring { from { transform: scale(.45); opacity: 1; } to { transform: scale(1.05); opacity: 0; } }
+  .scan-card { font-size: 5.2rem; animation: card-bob 1.2s ease-in-out infinite; }
+  @keyframes card-bob { 0%,100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-12px) rotate(4deg); } }
+  .scan-success { font-size: 5.5rem; animation: pop .45s ease both; }
+  @keyframes pop { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .shake { animation: shake .45s ease; }
+  @keyframes shake { 0%,100%{transform:none} 25%{transform:translateX(-9px)} 75%{transform:translateX(9px)} }
+  .calc-result { background:#f5f0ff; border:1px solid var(--line); border-radius:20px; padding:16px; line-height:1.65; }
+  .calc-result .big { font-size:1.55rem; font-weight:900; color:var(--brand); }
+  .segmented { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+  .segmented button { border:2px solid var(--line); border-radius:16px; padding:12px; font-weight:850; background:#fff; }
+  .segmented button[aria-pressed="true"] { border-color:var(--brand); background:#f1eafd; color:var(--brand); }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- HOME -->
+  <section class="view active" id="view-home">
+    <div class="topbar">
+      <div>
+        <h1 id="greeting">שלום! 👋</h1>
+        <div class="muted">הארנק שלי</div>
+      </div>
+      <button class="scan-profile" id="scanProfileBtn" type="button" aria-label="סריקת כרטיס לזיהוי וטעינת פרופיל">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M4 12h16"/></svg>
+        סריקת כרטיס
+      </button>
+    </div>
+    <div class="chips" id="memberChips" aria-label="בחירת בן משפחה"></div>
+    <div class="wallet" id="wallet">
+      <div class="label" id="walletLabel">יש לי בארנק</div>
+      <div class="balance" id="balance">—</div>
+      <div id="walletSplit" style="font-weight:700;opacity:.92"></div>
+      <div class="goal-mini hidden" id="goalMini">
+        <div class="row-between" style="font-weight:750">
+          <span id="goalMiniName"></span><span id="goalMiniPct"></span>
+        </div>
+        <div class="bar" style="margin-top:7px"><div id="goalMiniBar"></div></div>
+      </div>
+    </div>
+    <div id="pendingApprovals"></div>
+    <div class="card" style="text-align:center">
+      <div style="font-size:2rem">👨‍👩‍👧</div>
+      <b>כסף נכנס ויוצא דרך ההורים</b>
+      <div class="muted">ההורה יוצר בקשה במסך ההורים, ואת/ה מאשר/ת אותה בסריקת הכרטיס שלך. בכל שבוע נכנסים אוטומטית דמי כיס וריבית 🌱</div>
+      <button class="btn block" id="scanBtn" type="button">📡 סריקת כרטיס לזיהוי וטעינת פרופיל</button>
+    </div>
+    <div class="card" id="loanCard">
+      <div class="row-between">
+        <h2 style="margin:0">🏦 הלוואה קטנה</h2>
+        <span class="muted">עד 20 ₪ · ריבית 15% בשבוע</span>
+      </div>
+      <div id="loanStatus" style="margin-top:10px"></div>
+      <form id="loanForm">
+        <label for="loanAmount">כמה אני צריך/ה עכשיו?</label>
+        <input id="loanAmount" type="number" min="1" max="20" step="1" placeholder="עד 20">
+        <button class="btn primary block" type="submit">בקשת הלוואה מההורים</button>
+      </form>
+      <form id="repayForm" class="hidden">
+        <label for="repayAmount">כמה להחזיר?</label>
+        <input id="repayAmount" type="number" min="0.1" step="0.1">
+        <button class="btn good block" type="submit">בקשת החזר לאישור ההורים</button>
+      </form>
+      <p class="note">ההלוואה נכנסת לארנק אחרי אישור הורה. בכל שבוע מתווספת לחוב ריבית של 15%, אז כדאי להחזיר מהר!</p>
+    </div>
+    <div class="card">
+      <div class="row-between">
+        <h2 style="margin:0">מה קרה לאחרונה?</h2>
+        <button class="link-btn" data-goto="history" type="button">הכול ←</button>
+      </div>
+      <div id="recentTx"></div>
+    </div>
+  </section>
+
+  <!-- HISTORY -->
+  <section class="view" id="view-history">
+    <h1>התנועות שלי 🧾</h1>
+    <div class="muted" id="historySubtitle"></div>
+    <div class="card">
+      <div class="filters">
+        <input id="search" type="search" placeholder="🔍 חיפוש">
+        <select id="kindFilter" aria-label="סינון לפי סוג">
+          <option value="all">הכול</option>
+          <option value="income">הכנסות</option>
+          <option value="expense">הוצאות</option>
+        </select>
+      </div>
+      <div id="transactions" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <!-- GOAL -->
+  <section class="view" id="view-goal">
+    <h1>היעד שלי 🎯</h1>
+    <div class="muted">חוסכים למשהו כיפי</div>
+    <div class="card">
+      <div class="goal-hero">
+        <div class="goal-emoji" id="goalEmoji">🎯</div>
+        <div class="goal-name" id="goalName">עדיין אין יעד</div>
+        <div class="goal-numbers" id="goalNumbers"></div>
+      </div>
+      <div class="bar light"><div id="goalBar" style="width:0%"></div></div>
+      <form id="goalForm">
+        <label for="goalNameInput">על מה חוסכים?</label>
+        <input id="goalNameInput" type="text" maxlength="60" placeholder="לדוגמה: 🚲 אופניים חדשים">
+        <label for="goalAmountInput">כמה זה עולה?</label>
+        <input id="goalAmountInput" type="number" min="1" step="1" placeholder="300">
+        <button class="btn primary block" type="submit">שמירת היעד</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>🔐 נעילת כסף לריבית גבוהה</h2>
+      <p class="note" id="lockExplain"></p>
+      <div class="stats">
+        <div class="stat"><div class="muted">זמין להוצאה</div><div class="value" id="availableBalance">—</div></div>
+        <div class="stat"><div class="muted">נעול 🔐</div><div class="value" id="lockedBalance">—</div></div>
+      </div>
+      <form id="lockForm">
+        <label for="lockAmount">כמה לנעול?</label>
+        <input id="lockAmount" type="number" min="1" step="1" required placeholder="100">
+        <label for="lockWeeks">לכמה שבועות? (לפחות שבועיים)</label>
+        <select id="lockWeeks">
+          <option value="2">שבועיים</option>
+          <option value="3">3 שבועות</option>
+          <option value="4">4 שבועות</option>
+          <option value="6">6 שבועות</option>
+          <option value="8">8 שבועות</option>
+          <option value="12">12 שבועות</option>
+        </select>
+        <button class="btn primary block" type="submit">🔐 נעילת הכסף</button>
+      </form>
+      <div id="locksList" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h2>🧮 כמה זמן ייקח לחסוך?</h2>
+      <label for="calcTarget">אני רוצה להגיע ל־</label>
+      <input id="calcTarget" type="number" min="1" step="1" placeholder="500">
+      <label style="display:flex;gap:9px;align-items:center;font-weight:750;margin-top:14px">
+        <input id="calcLocked" type="checkbox" style="width:22px;height:22px">
+        אם אנעל את הכסף ואקבל ריבית גבוהה 🔐
+      </label>
+      <div class="calc-result" id="calcResult" style="margin-top:14px"></div>
+      <div class="stats" style="margin-top:12px">
+        <div class="stat"><div class="muted">ריבית שהרווחתי עד היום 🌱</div><div class="value good" id="interestEarned">—</div></div>
+        <div class="stat"><div class="muted">דמי כיס שבועיים</div><div class="value" id="weeklyAllowance">—</div></div>
+      </div>
+      <p class="note" id="weeklyNote"></p>
+    </div>
+    <div class="card">
+      <h2>החודש</h2>
+      <div class="stats">
+        <div class="stat"><div class="muted">נכנס 🪙</div><div class="value good" id="monthIncome">—</div></div>
+        <div class="stat"><div class="muted">יצא 🛒</div><div class="value bad" id="monthExpense">—</div></div>
+      </div>
+      <svg class="chart" id="chart" viewBox="0 0 640 150" role="img" aria-label="גרף יתרה לאורך זמן" style="margin-top:10px"></svg>
+      <div class="muted" id="chartCaption"></div>
+    </div>
+  </section>
+
+  <!-- PARENT -->
+  <section class="view" id="view-parent">
+    <h1>אזור הורים ⚙️</h1>
+    <div class="muted">ניהול, גיבוי והגדרות</div>
+
+    <div class="card">
+      <h2>💸 קבלה והוצאה של כסף</h2>
+      <p class="note">ההורה יוצר בקשה. הילד מאשר אותה במסך הבית בסריקת הכרטיס שלו, או שההורה מאשר כאן.</p>
+      <form id="parentTxForm">
+        <label for="parentTxMember">עבור מי?</label>
+        <select id="parentTxMember"></select>
+        <label>מה קורה?</label>
+        <div class="segmented">
+          <button type="button" id="parentKindIncome" aria-pressed="true">🪙 הילד מקבל</button>
+          <button type="button" id="parentKindExpense" aria-pressed="false">🛒 הילד מוציא</button>
+        </div>
+        <label for="parentTxAmount">סכום</label>
+        <input id="parentTxAmount" type="number" min="0.1" step="0.1" required placeholder="20">
+        <label for="parentTxCategory">קטגוריה</label>
+        <select id="parentTxCategory"></select>
+        <label for="parentTxDescription">תיאור</label>
+        <input id="parentTxDescription" type="text" maxlength="100" placeholder="לדוגמה: עזרה בבית / גלידה">
+        <div id="parentStoreRow" class="hidden">
+          <label for="parentTxStore">חנות / מקום (אופציונלי)</label>
+          <input id="parentTxStore" type="text" maxlength="100">
+        </div>
+        <button class="btn primary block" type="submit">שליחת בקשה לאישור הילד</button>
+      </form>
+      <h2 style="margin-top:22px">⏳ בקשות שממתינות לאישור</h2>
+      <div id="parentPending"></div>
+    </div>
+
+    <div class="card">
+      <h2>📡 רישום כרטיס חדש</h2>
+      <p class="note">בחרו בן משפחה וסרקו כרטיס חדש כדי לקשר אותו אליו. אם כבר היה לו כרטיס, החדש יחליף אותו.</p>
+      <label for="cardMember">למי שייך הכרטיס?</label>
+      <select id="cardMember"></select>
+      <button class="btn primary block" id="registerCardBtn" type="button">סריקת כרטיס חדש ורישום</button>
+      <label for="manualCardId">או הזנת מזהה ידנית</label>
+      <input id="manualCardId" type="text" maxlength="80" placeholder="מזהה הכרטיס">
+      <button class="btn block" id="registerManualCardBtn" type="button">רישום המזהה שהוזן</button>
+      <div class="note" id="cardStatus" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>🌱 דמי כיס וריבית שבועיים</h2>
+      <p class="note">אוטומטית בכל שבוע: קודם ריבית זכות על היתרה מהשבועות הקודמים (5% רגיל, 8% לכסף שנעול לשבועיים ומעלה), ואז דמי הכיס השבועיים. משיכה מוקדמת מנעילה מחזירה את תוספת הריבית, כך שהכסף מרוויח 5% כרגיל. אם האפליקציה לא נפתחה כמה שבועות, היא תשלים את כל השבועות בפתיחה הבאה.</p>
+      <label for="weeklyDay">יום הזיכוי השבועי</label>
+      <select id="weeklyDay">
+        <option value="0">יום ראשון</option>
+        <option value="1">יום שני</option>
+        <option value="2">יום שלישי</option>
+        <option value="3">יום רביעי</option>
+        <option value="4">יום חמישי</option>
+        <option value="5">יום שישי</option>
+        <option value="6">יום שבת</option>
+      </select>
+      <label for="weeklyTime">שעת הזיכוי</label>
+      <input id="weeklyTime" type="time" value="08:00">
+      <label for="allowanceMember">עבור מי?</label>
+      <select id="allowanceMember"></select>
+      <label for="allowanceAmount">דמי כיס בשבוע</label>
+      <input id="allowanceAmount" type="number" min="0" step="1">
+      <label for="interestRate">ריבית שבועית רגילה באחוזים</label>
+      <input id="interestRate" type="number" min="0" step="0.1">
+      <label for="lockedInterestRate">ריבית שבועית לכסף נעול באחוזים</label>
+      <input id="lockedInterestRate" type="number" min="0" step="0.1">
+      <button class="btn primary block" id="saveAllowanceBtn" type="button">שמירת ההגדרות</button>
+      <button class="btn block" id="simulateWeekBtn" type="button">⏩ הרצת שבוע עכשיו (לבדיקה)</button>
+      <div class="note" id="nextWeekly" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>💾 שמירה לקובץ בטלפון</h2>
+      <div class="file-status" id="fileStatus">בודק מה הדפדפן מאפשר…</div>
+      <button class="btn primary block" id="saveFileBtn" type="button">שמירה לקובץ במכשיר</button>
+      <button class="btn block" id="openFileBtn" type="button">פתיחת קובץ נתונים קיים</button>
+      <input class="hidden" id="importFile" type="file" accept="application/json">
+      <p class="note">
+        הנתונים תמיד נשמרים אוטומטית בדפדפן. אם הדפדפן תומך בכך, אפשר לקשר
+        קובץ JSON אמיתי במכשיר — ומאז כל שינוי ייכתב גם אליו. אם לא, הכפתור
+        יוריד או ישתף את קובץ הנתונים, כי דף אינטרנט לא רשאי לכתוב לקבצים
+        במכשיר בלי אישור.
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>👨‍👩‍👧 בני המשפחה</h2>
+      <div id="memberRows"></div>
+      <form id="memberForm">
+        <label for="memberName">שם</label>
+        <input id="memberName" type="text" required maxlength="60" placeholder="לדוגמה: נועה">
+        <label for="memberType">סוג</label>
+        <select id="memberType">
+          <option value="child">ילד/ה</option>
+          <option value="parent">הורה</option>
+        </select>
+        <label for="memberCard">מזהה כרטיס RFID (אופציונלי)</label>
+        <input id="memberCard" type="text" maxlength="80" placeholder="סרקו או הקלידו">
+        <button class="btn block" id="scanForMemberBtn" type="button">📡 סריקת כרטיס לשדה</button>
+        <button class="btn primary block" type="submit">הוספת בן משפחה</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>הגדרות</h2>
+      <label for="currency">מטבע</label>
+      <select id="currency">
+        <option value="ILS">₪ שקל</option>
+        <option value="USD">$ דולר</option>
+        <option value="EUR">€ אירו</option>
+      </select>
+      <button class="btn danger block" id="resetBtn" type="button">איפוס כל הנתונים</button>
+    </div>
+  </section>
+</div>
+
+<nav class="bottom" aria-label="ניווט ראשי">
+  <button type="button" data-view="home" aria-current="page"><span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10v9h11v-9"/><path d="M10 19v-5h4v5"/></svg></span>בית</button>
+  <button type="button" data-view="history"><span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-2-1.4L13 20l-2-1.4L9 20l-2-1.4z"/><path d="M9.5 9h5M9.5 13h5"/></svg></span>תנועות</button>
+  <button type="button" data-view="goal"><span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.8"/><circle cx="12" cy="12" r="1.2"/></svg></span>יעד</button>
+  <button type="button" data-view="parent"><span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.7-3 2.8-4.5 5.5-4.5S13.8 16 14.5 19"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.7c2 .2 3.4 1.6 4 4.3"/></svg></span>הורים</button>
+</nav>
+
+<div class="approve-overlay" id="approveOverlay" role="dialog" aria-modal="true" aria-live="polite">
+  <div id="approveOverlayContent"></div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div class="fx" id="fx" aria-hidden="true"></div>
+
+<script>
+"use strict";
+
+const STORAGE_KEY = "pocketMoneyStandalone.v1";
+const CATEGORIES = {
+  income: [
+    ["pocket-money", "דמי כיס", "💰"],
+    ["award", "מתנה / פרס", "🎁"],
+    ["interest", "ריבית", "🌱"],
+    ["loan", "הלוואה", "🏦"],
+    ["other", "אחר", "✨"]
+  ],
+  expense: [
+    ["food", "אוכל", "🍔"],
+    ["entertainment", "בילויים", "🎬"],
+    ["shopping", "קניות", "🛍️"],
+    ["toys", "צעצועים", "🧸"],
+    ["interest-clawback", "החזר תוספת ריבית", "↩️"],
+    ["loan-repayment", "החזר הלוואה", "🏦"],
+    ["other", "אחר", "✨"]
+  ]
+};
+const COLORS = ["#6d28d9", "#0891b2", "#db2777", "#ea580c", "#16a34a", "#9333ea"];
+const $ = (id) => document.getElementById(id);
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2));
+const today = () => new Date().toISOString().slice(0, 10);
+const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+
+function seed() {
+  const noa = uid(), itamar = uid();
+  return {
+    currency: "ILS",
+    weeklyDay: 0,
+    weeklyTime: "08:00",
+    selectedMemberId: noa,
+    pendingRequests: [],
+    locks: [],
+    loans: [],
+    members: [
+      { id: noa, name: "נועה (דוגמה)", type: "child", cardId: "", color: COLORS[0], goalName: "🚲 אופניים", goalAmount: 300, allowanceAmount: 30, interestRate: 5, lockedInterestRate: 8, lastWeeklyAt: new Date().toISOString() },
+      { id: itamar, name: "איתמר (דוגמה)", type: "child", cardId: "", color: COLORS[1], goalName: "", goalAmount: 0, allowanceAmount: 30, interestRate: 5, lockedInterestRate: 8, lastWeeklyAt: new Date().toISOString() }
+    ],
+    transactions: [
+      { id: uid(), memberId: noa, kind: "income", category: "pocket-money", amount: 50, description: "דמי כיס שבועיים", store: "", date: daysAgo(14) },
+      { id: uid(), memberId: noa, kind: "expense", category: "food", amount: 18, description: "גלידה", store: "", date: daysAgo(10) },
+      { id: uid(), memberId: noa, kind: "income", category: "pocket-money", amount: 50, description: "דמי כיס שבועיים", store: "", date: daysAgo(7) },
+      { id: uid(), memberId: noa, kind: "expense", category: "toys", amount: 32, description: "משחק קטן", store: "", date: daysAgo(2) },
+      { id: uid(), memberId: itamar, kind: "income", category: "award", amount: 30, description: "פרס על עזרה בבית", store: "", date: daysAgo(5) }
+    ]
+  };
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return seed();
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data.members) || !Array.isArray(data.transactions)) return seed();
+    return normalize(data);
+  } catch { return seed(); }
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const WEEKDAY_NAMES = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+function weeklyBoundaryAtOrBefore(date, day = 0, time = "08:00") {
+  const [hh, mm] = time.split(":").map(Number);
+  const d = new Date(date);
+  d.setHours(hh || 0, mm || 0, 0, 0);
+  let diff = (d.getDay() - day + 7) % 7;
+  d.setDate(d.getDate() - diff);
+  if (d.getTime() > new Date(date).getTime()) d.setDate(d.getDate() - 7);
+  return d;
+}
+function nextWeeklyBoundary(from = new Date()) {
+  return new Date(weeklyBoundaryAtOrBefore(from, state.weeklyDay, state.weeklyTime).getTime() + WEEK_MS);
+}
+function normalize(data) {
+  data.weeklyDay = Number.isInteger(data.weeklyDay) ? data.weeklyDay : 0;
+  data.weeklyTime = /^\d{2}:\d{2}$/.test(data.weeklyTime || "") ? data.weeklyTime : "08:00";
+  data.pendingRequests = Array.isArray(data.pendingRequests) ? data.pendingRequests : [];
+  data.locks = Array.isArray(data.locks) ? data.locks : [];
+  data.loans = Array.isArray(data.loans) ? data.loans : [];
+  data.members.forEach((m) => {
+    m.allowanceAmount = Number.isFinite(m.allowanceAmount) ? m.allowanceAmount : 30;
+    if (!m.ratesMigratedV2) { m.interestRate = 5; m.ratesMigratedV2 = true; }
+    m.interestRate = Number.isFinite(m.interestRate) ? m.interestRate : 5;
+    m.lockedInterestRate = Number.isFinite(m.lockedInterestRate) ? m.lockedInterestRate : 8;
+    if (!m.weeklyScheduleV1) {
+      // Start counting from the most recent fixed weekly boundary, so the
+      // first automatic credit lands on the next fixed day (Sunday 08:00).
+      m.lastWeeklyAt = weeklyBoundaryAtOrBefore(new Date(), data.weeklyDay, data.weeklyTime).toISOString();
+      m.weeklyScheduleV1 = true;
+    }
+    m.lastWeeklyAt = m.lastWeeklyAt || weeklyBoundaryAtOrBefore(new Date(), data.weeklyDay, data.weeklyTime).toISOString();
+    m.goalName = m.goalName || ""; m.goalAmount = m.goalAmount || 0; m.cardId = m.cardId || "";
+  });
+  return data;
+}
+let state = load();
+let parentTxKind = "income";
+let calcTarget = 0;
+let txKind = "income";
+let txCategory = CATEGORIES.income[0][0];
+let dataFileHandle = null; // FileSystemFileHandle, when the browser allows it
+
+function selectedMember() {
+  return state.members.find((m) => m.id === state.selectedMemberId) || state.members[0] || null;
+}
+function memberTransactions(memberId) {
+  return state.transactions
+    .filter((t) => t.memberId === memberId)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+}
+function balanceOf(memberId) {
+  return state.transactions
+    .filter((t) => t.memberId === memberId)
+    .reduce((sum, t) => sum + (t.kind === "income" ? t.amount : -t.amount), 0);
+}
+const round2 = (n) => Math.round(n * 100) / 100;
+function activeLocks(memberId, at = Date.now()) {
+  return (state.locks || []).filter((l) =>
+    l.memberId === memberId && l.status === "active" && new Date(l.unlockAt).getTime() > at);
+}
+function lockedAmount(memberId, at = Date.now()) {
+  return round2(activeLocks(memberId, at).reduce((sum, l) => sum + l.amount, 0));
+}
+function availableBalance(memberId) {
+  return round2(balanceOf(memberId) - lockedAmount(memberId));
+}
+function processLocks() {
+  const matured = [];
+  (state.locks || []).forEach((lock) => {
+    if (lock.status === "active" && new Date(lock.unlockAt).getTime() <= Date.now()) {
+      lock.status = "completed";
+      matured.push(lock);
+    }
+  });
+  return matured;
+}
+const LOAN_MAX = 20;
+const LOAN_WEEKLY_RATE = 15;
+function activeLoans(memberId) {
+  return (state.loans || []).filter((l) => l.memberId === memberId && l.outstanding > 0);
+}
+function loanDebt(memberId) {
+  return round2(activeLoans(memberId).reduce((sum, l) => sum + l.outstanding, 0));
+}
+function processLoanInterest(forceMemberId = null) {
+  const summaries = [];
+  const now = Date.now();
+  (state.loans || []).forEach((loan) => {
+    if (loan.outstanding <= 0) return;
+    if (forceMemberId && loan.memberId !== forceMemberId) return;
+    let last = new Date(loan.lastInterestAt || loan.createdAt).getTime();
+    let guard = 0;
+    while ((forceMemberId || now - last >= WEEK_MS) && guard < 520) {
+      const interest = round2(loan.outstanding * LOAN_WEEKLY_RATE / 100);
+      loan.outstanding = round2(loan.outstanding + interest);
+      loan.interestAccrued = round2((loan.interestAccrued || 0) + interest);
+      last += WEEK_MS; guard++;
+      summaries.push({ memberId: loan.memberId, interest, outstanding: loan.outstanding });
+      if (forceMemberId) break;
+    }
+    loan.lastInterestAt = new Date(forceMemberId ? now : last).toISOString();
+  });
+  return summaries;
+}
+function money(amount) {
+  return new Intl.NumberFormat("he-IL", {
+    style: "currency", currency: state.currency || "ILS", maximumFractionDigits: 2
+  }).format(amount);
+}
+function categoryOf(tx) {
+  return CATEGORIES[tx.kind].find(([value]) => value === tx.category) || [tx.category, tx.category, "•"];
+}
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+let toastTimer;
+function toast(message) {
+  const el = $("toast");
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3400);
+}
+function celebrate(symbols) {
+  const fx = $("fx");
+  for (let i = 0; i < 36; i++) {
+    const s = document.createElement("span");
+    s.textContent = symbols[i % symbols.length];
+    s.style.insetInlineStart = Math.random() * 100 + "%";
+    s.style.fontSize = 18 + Math.random() * 22 + "px";
+    s.style.animationDuration = 1.6 + Math.random() * 1.6 + "s";
+    s.style.animationDelay = Math.random() * .5 + "s";
+    fx.appendChild(s);
+    setTimeout(() => s.remove(), 3800);
+  }
+}
+
+/* ---------- persistence: browser storage + optional real file ---------- */
+
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  writeDataFile({ silent: true }); // no-op unless a file is linked & permitted
+}
+
+function idb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("pocketMoneyStandalone", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("handles");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function storeFileHandle(handle) {
+  try {
+    const db = await idb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("handles", "readwrite");
+      tx.objectStore("handles").put(handle, "dataFile");
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    });
+  } catch { /* handle simply won't survive a reload */ }
+}
+async function restoreFileHandle() {
+  try {
+    const db = await idb();
+    dataFileHandle = await new Promise((resolve, reject) => {
+      const req = db.transaction("handles").objectStore("handles").get("dataFile");
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch { dataFileHandle = null; }
+  renderFileStatus();
+}
+const canUseFileApi = () => "showSaveFilePicker" in window && "showOpenFilePicker" in window;
+
+async function ensureFilePermission(handle, request) {
+  if (!handle?.queryPermission) return false;
+  const opts = { mode: "readwrite" };
+  if (await handle.queryPermission(opts) === "granted") return true;
+  if (request && await handle.requestPermission(opts) === "granted") return true;
+  return false;
+}
+async function writeDataFile({ silent }) {
+  if (!dataFileHandle) return false;
+  try {
+    if (!await ensureFilePermission(dataFileHandle, !silent)) {
+      if (!silent) toast("צריך לאשר גישה לקובץ כדי לכתוב אליו");
+      return false;
+    }
+    const writable = await dataFileHandle.createWritable();
+    await writable.write(JSON.stringify(state, null, 2));
+    await writable.close();
+    if (!silent) toast(`נשמר לקובץ ${dataFileHandle.name} 💾`);
+    renderFileStatus();
+    return true;
+  } catch (err) {
+    if (!silent) toast("הכתיבה לקובץ נכשלה: " + err.message);
+    return false;
+  }
+}
+function downloadOrShare() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const name = `pocket-money-${today()}.json`;
+  const file = new File([blob], name, { type: "application/json" });
+  if (navigator.canShare?.({ files: [file] })) {
+    navigator.share({ files: [file], title: "נתוני דמי כיס" }).catch(() => {});
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast("קובץ הנתונים הורד למכשיר 💾");
+}
+function renderFileStatus() {
+  const el = $("fileStatus");
+  if (dataFileHandle) {
+    el.className = "file-status ok";
+    el.textContent = `מקושר לקובץ "${dataFileHandle.name}" במכשיר. כל שינוי נכתב אליו אוטומטית (ייתכן שהדפדפן יבקש אישור מחדש אחרי סגירה).`;
+  } else if (canUseFileApi()) {
+    el.className = "file-status";
+    el.textContent = "הדפדפן הזה מאפשר לקשר קובץ אמיתי במכשיר. לחצו על הכפתור ובחרו איפה לשמור — מאז הנתונים ייכתבו לשם אוטומטית.";
+  } else {
+    el.className = "file-status";
+    el.textContent = "הדפדפן הזה לא מאפשר לדף לכתוב ישירות לקובץ במכשיר. הכפתור למטה יוריד או ישתף את קובץ הנתונים, ואפשר לפתוח אותו כאן בחזרה בכל מכשיר.";
+  }
+}
+$("saveFileBtn").addEventListener("click", async () => {
+  if (dataFileHandle && await writeDataFile({ silent: false })) return;
+  if (canUseFileApi()) {
+    try {
+      dataFileHandle = await showSaveFilePicker({
+        suggestedName: "pocket-money.json",
+        types: [{ description: "Pocket Money data", accept: { "application/json": [".json"] } }]
+      });
+      await storeFileHandle(dataFileHandle);
+      await writeDataFile({ silent: false });
+      renderFileStatus();
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") return;
+    }
+  }
+  downloadOrShare();
+});
+$("openFileBtn").addEventListener("click", async () => {
+  if (canUseFileApi()) {
+    try {
+      const [handle] = await showOpenFilePicker({
+        types: [{ description: "Pocket Money data", accept: { "application/json": [".json"] } }]
+      });
+      const data = JSON.parse(await (await handle.getFile()).text());
+      if (!Array.isArray(data.members) || !Array.isArray(data.transactions)) throw new Error("bad file");
+      if (!confirm("פתיחת הקובץ תחליף את הנתונים הנוכחיים, ומעכשיו השינויים ייכתבו לקובץ הזה. להמשיך?")) return;
+      state = normalize(data);
+      dataFileHandle = handle;
+      await storeFileHandle(handle);
+      save(); render(); renderFileStatus();
+      toast("הקובץ נפתח וקושר 💾");
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") return;
+      toast("לא הצלחתי לפתוח את הקובץ");
+      return;
+    }
+  }
+  $("importFile").click();
+});
+$("importFile").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!Array.isArray(data.members) || !Array.isArray(data.transactions)) throw new Error("bad file");
+    if (!confirm("הייבוא יחליף את כל הנתונים הנוכחיים. להמשיך?")) return;
+    state = normalize(data);
+    processWeekly();
+    save(); render(); toast("הנתונים יובאו בהצלחה");
+  } catch { toast("קובץ הייבוא אינו תקין"); }
+  e.target.value = "";
+});
+
+/* ---------- weekly allowance + interest ---------- */
+function applyWeek(member, dueDate) {
+  const events = [];
+  const balance = balanceOf(member.id);
+  const baseRate = member.interestRate || 0;
+  const lockedRate = member.lockedInterestRate ?? 8;
+  // Locked money earns the higher rate only for full weeks it stayed locked.
+  const weekStart = dueDate.getTime() - WEEK_MS;
+  const eligibleLocks = (state.locks || []).filter((l) =>
+    l.memberId === member.id && l.weeks >= 2 &&
+    new Date(l.startAt).getTime() <= weekStart &&
+    new Date(l.unlockAt).getTime() >= dueDate.getTime() &&
+    (!l.withdrawnAt || new Date(l.withdrawnAt).getTime() >= dueDate.getTime()));
+  const locked = Math.min(Math.max(balance, 0), eligibleLocks.reduce((sum, l) => sum + l.amount, 0));
+  const unlocked = Math.max(balance - locked, 0);
+  const interest = balance > 0
+    ? round2(unlocked * baseRate / 100 + locked * lockedRate / 100) : 0;
+  if (interest > 0) {
+    eligibleLocks.forEach((lock) => {
+      lock.extraInterestEarned = round2((lock.extraInterestEarned || 0) +
+        lock.amount * Math.max(lockedRate - baseRate, 0) / 100);
+    });
+    state.transactions.push({
+      id: uid(), memberId: member.id, kind: "income", category: "interest", amount: interest,
+      description: locked > 0
+        ? `ריבית שבועית: ${baseRate}% רגיל + ${lockedRate}% על ${money(locked)} נעולים 🔐`
+        : `ריבית שבועית ${baseRate}% 🌱`,
+      store: "", date: dueDate.toISOString().slice(0, 10)
+    });
+    events.push(`ריבית ${money(interest)}`);
+  }
+  if (member.allowanceAmount > 0) {
+    state.transactions.push({
+      id: uid(), memberId: member.id, kind: "income", category: "pocket-money", amount: member.allowanceAmount,
+      description: "דמי כיס שבועיים 🪙", store: "", date: dueDate.toISOString().slice(0, 10)
+    });
+    events.push(`דמי כיס ${money(member.allowanceAmount)}`);
+  }
+  return events;
+}
+function processWeekly() {
+  const summaries = [];
+  const now = Date.now();
+  state.members.forEach((member) => {
+    let last = new Date(member.lastWeeklyAt).getTime();
+    if (!Number.isFinite(last)) last = now;
+    let guard = 0;
+    while (last + WEEK_MS <= now && guard < 520) {
+      last += WEEK_MS; guard++;
+      const events = applyWeek(member, new Date(last));
+      if (events.length) summaries.push(`${member.name.replace(" (דוגמה)", "")}: ${events.join(" + ")}`);
+    }
+    member.lastWeeklyAt = new Date(last).toISOString();
+  });
+  return summaries;
+}
+function interestEarned(memberId) {
+  return state.transactions
+    .filter((t) => t.memberId === memberId && t.category === "interest")
+    .reduce((sum, t) => sum + t.amount, 0);
+}
+function projectSavings(member, target, useLockedRate = false) {
+  let balance = balanceOf(member.id);
+  if (balance >= target) return { weeks: 0, balance, interest: 0 };
+  let interest = 0;
+  for (let week = 1; week <= 5200; week++) {
+    const rate = useLockedRate ? (member.lockedInterestRate ?? 8) : (member.interestRate || 0);
+    const gain = balance > 0 ? round2(balance * rate / 100) : 0;
+    interest += gain;
+    balance = round2(balance + gain + (member.allowanceAmount || 0));
+    if (balance >= target) return { weeks: week, balance, interest: round2(interest) };
+    if ((member.allowanceAmount || 0) <= 0 && gain <= 0) break;
+  }
+  return { weeks: Infinity, balance, interest: round2(interest) };
+}
+
+/* ---------- parent requests + child approval ---------- */
+function pendingFor(memberId) {
+  return (state.pendingRequests || []).filter((r) => !memberId || r.memberId === memberId);
+}
+function approveRequest(request, approvedBy) {
+  const member = state.members.find((m) => m.id === request.memberId);
+  if (!member) return false;
+  if (request.requestType === "loan") {
+    if (approvedBy !== "parent") { toast("הלוואה מאשר רק הורה"); return false; }
+    if (loanDebt(member.id) + request.amount > LOAN_MAX) {
+      toast(`ההלוואה המקסימלית היא ${money(LOAN_MAX)} בסך הכול`);
+      return false;
+    }
+    state.pendingRequests = state.pendingRequests.filter((r) => r.id !== request.id);
+    state.loans.push({
+      id: uid(), memberId: member.id, principal: request.amount, outstanding: request.amount,
+      weeklyRate: LOAN_WEEKLY_RATE, interestAccrued: 0,
+      createdAt: new Date().toISOString(), lastInterestAt: new Date().toISOString()
+    });
+    state.transactions.push({
+      id: uid(), memberId: member.id, kind: "income", category: "loan", amount: request.amount,
+      description: request.description || "הלוואה מההורים 🏦", store: "", date: today(), approvedBy
+    });
+    save(); render();
+    return true;
+  }
+  if (request.requestType === "loan-repayment") {
+    if (approvedBy !== "parent") { toast("החזר הלוואה מאשר רק הורה"); return false; }
+    if (request.amount > availableBalance(member.id)) {
+      toast(`אין מספיק כסף זמין להחזר: זמין ${money(availableBalance(member.id))}`);
+      return false;
+    }
+    let remaining = Math.min(request.amount, loanDebt(member.id));
+    if (remaining <= 0) { toast("אין חוב להחזיר"); return false; }
+    state.pendingRequests = state.pendingRequests.filter((r) => r.id !== request.id);
+    activeLoans(member.id)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .forEach((loan) => {
+        const pay = Math.min(loan.outstanding, remaining);
+        loan.outstanding = round2(loan.outstanding - pay);
+        remaining = round2(remaining - pay);
+        if (loan.outstanding <= 0) loan.repaidAt = new Date().toISOString();
+      });
+    state.transactions.push({
+      id: uid(), memberId: member.id, kind: "expense", category: "loan-repayment",
+      amount: request.amount, description: request.description || "החזר הלוואה 🏦",
+      store: "", date: today(), approvedBy
+    });
+    save(); render();
+    return true;
+  }
+  if (request.kind === "expense" && request.amount > availableBalance(member.id)) {
+    toast(`אין מספיק כסף זמין: זמין ${money(availableBalance(member.id))}, נעול ${money(lockedAmount(member.id))} 🔐`);
+    return false;
+  }
+  state.pendingRequests = state.pendingRequests.filter((r) => r.id !== request.id);
+  state.transactions.push({
+    id: uid(), memberId: member.id, kind: request.kind, category: request.category,
+    amount: request.amount, description: request.description, store: request.store || "",
+    date: today(), approvedBy
+  });
+  save(); render();
+  return true;
+}
+function rejectRequest(request) {
+  state.pendingRequests = state.pendingRequests.filter((r) => r.id !== request.id);
+  save(); render(); toast("הבקשה נדחתה");
+}
+function showApprovalOverlay(html) {
+  $("approveOverlayContent").innerHTML = html;
+  $("approveOverlay").classList.add("open");
+}
+function hideApprovalOverlay() { $("approveOverlay").classList.remove("open"); }
+async function approveWithCard(request) {
+  const member = state.members.find((m) => m.id === request.memberId);
+  if (!member.cardId) {
+    toast("עדיין לא רשום כרטיס לילד הזה. רשמו כרטיס במסך ההורים, או אשרו כהורה.");
+    goto("parent");
+    return;
+  }
+  showApprovalOverlay(`
+    <div class="scan-rings"><div class="scan-card">💳</div></div>
+    <h2 style="font-size:1.6rem">${request.kind === "expense" ? "לאשר את ההוצאה?" : "לקבל את הכסף?"}</h2>
+    <div style="font-size:2.4rem;font-weight:900">${money(request.amount)}</div>
+    <p>${escapeHtml(request.description || "")}<br>קרבו את הכרטיס של ${escapeHtml(member.name)} לטלפון… 📡</p>
+    <button class="btn" id="approveCancel" type="button">ביטול</button>`);
+  $("approveCancel").addEventListener("click", hideApprovalOverlay);
+  try {
+    const cardId = await scanCard();
+    if (cardId !== member.cardId) {
+      showApprovalOverlay(`<div class="scan-success shake">🙈</div>
+        <h2 style="font-size:1.5rem">זה לא הכרטיס של ${escapeHtml(member.name)}</h2>
+        <p>נסו שוב עם הכרטיס הנכון, או בקשו אישור מההורה.</p>`);
+      setTimeout(hideApprovalOverlay, 2600);
+      return;
+    }
+    if (approveRequest(request, "card")) {
+      showApprovalOverlay(`<div class="scan-success">✅</div>
+        <h2 style="font-size:1.7rem">${request.kind === "expense" ? "אושר! שולם" : "אושר! הכסף בארנק"} 🎉</h2>
+        <div style="font-size:2.2rem;font-weight:900">${money(request.amount)}</div>
+        <p>היתרה החדשה: ${money(balanceOf(member.id))}</p>`);
+      celebrate(request.kind === "income" ? ["🪙", "⭐", "🎉", "💰"] : ["✅", "⭐", "🎉"]);
+      setTimeout(hideApprovalOverlay, 2800);
+    } else {
+      hideApprovalOverlay();
+    }
+  } catch (err) {
+    hideApprovalOverlay();
+    toast(err.message + " אפשר גם לאשר כהורה במסך ההורים.");
+  }
+}
+function pendingHtml(request, { childView }) {
+  const member = state.members.find((m) => m.id === request.memberId);
+  const [, label, icon] = categoryOf(request);
+  return `
+    <div class="pending">
+      <div class="row-between">
+        <b>${icon} ${request.kind === "income" ? "כסף נכנס" : "הוצאה"}${childView ? "" : " · " + escapeHtml(member?.name || "")}</b>
+        <span class="pending-amount" style="color:${request.kind === "income" ? "var(--good)" : "var(--bad)"}">${request.kind === "income" ? "+" : "−"}${money(request.amount)}</span>
+      </div>
+      <div class="muted">${escapeHtml(request.description || label)} · ${label}${request.store ? " · " + escapeHtml(request.store) : ""}</div>
+      ${childView && request.requestType
+        ? `<div class="muted" style="margin-top:10px;font-weight:750">⏳ מחכה לאישור של ההורים</div>`
+        : childView
+        ? `<button class="btn primary block" data-approve-card="${request.id}" type="button" style="font-size:1.08rem;padding:15px">📡 אישור בסריקת הכרטיס שלי</button>`
+        : `<div class="big-actions" style="margin-top:12px">
+             <button class="btn good" data-approve-parent="${request.id}" type="button">✅ אישור הורה</button>
+             <button class="btn danger" data-reject-request="${request.id}" type="button">דחייה</button>
+           </div>`}
+    </div>`;
+}
+function bindPendingButtons(box) {
+  box.querySelectorAll("[data-approve-card]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const req = state.pendingRequests.find((r) => r.id === btn.dataset.approveCard);
+      if (req) approveWithCard(req);
+    });
+  });
+  box.querySelectorAll("[data-approve-parent]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const req = state.pendingRequests.find((r) => r.id === btn.dataset.approveParent);
+      if (req && approveRequest(req, "parent")) {
+        celebrate(["✅", "⭐", "🎉"]);
+        toast("הבקשה אושרה על ידי ההורה ✅");
+      }
+    });
+  });
+  box.querySelectorAll("[data-reject-request]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const req = state.pendingRequests.find((r) => r.id === btn.dataset.rejectRequest);
+      if (req) rejectRequest(req);
+    });
+  });
+}
+
+/* ---------- rendering ---------- */
+
+function txHtml(t) {
+  const [, label, icon] = categoryOf(t);
+  return `
+    <div class="tx">
+      <span class="tx-icon" aria-hidden="true">${icon}</span>
+      <span class="tx-main">
+        <span class="tx-title">${escapeHtml(t.description || label)}</span><br>
+        <span class="muted">${label} · ${t.date}${t.store ? " · " + escapeHtml(t.store) : ""}</span>
+      </span>
+      <span class="tx-amount ${t.kind}">${t.kind === "income" ? "+" : "−"}${money(t.amount)}</span>
+      <button type="button" class="icon-btn" data-delete-tx="${t.id}" title="מחיקת תנועה" aria-label="מחיקת תנועה">🗑</button>
+    </div>`;
+}
+function bindDeleteButtons(box) {
+  box.querySelectorAll("[data-delete-tx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!confirm("למחוק את התנועה הזו? היתרה תחושב מחדש.")) return;
+      state.transactions = state.transactions.filter((t) => t.id !== btn.dataset.deleteTx);
+      save(); render(); toast("התנועה נמחקה");
+    });
+  });
+}
+function goalPct(member) {
+  if (!member?.goalAmount) return 0;
+  return Math.min(100, Math.max(0, balanceOf(member.id) / member.goalAmount * 100));
+}
+
+function renderHome() {
+  const member = selectedMember();
+  $("greeting").textContent = member ? `שלום, ${member.name.replace(" (דוגמה)", "")}! 👋` : "שלום! 👋";
+  $("memberChips").innerHTML = state.members.map((m) => `
+    <button type="button" class="chip" data-member="${m.id}" aria-pressed="${member?.id === m.id}">
+      <span class="avatar" style="background:${escapeHtml(m.color || COLORS[0])}">${escapeHtml(m.name.trim().charAt(0) || "?")}</span>
+      ${escapeHtml(m.name.replace(" (דוגמה)", ""))}
+    </button>`).join("") || '<div class="muted">הוסיפו בן משפחה באזור ההורים</div>';
+  $("memberChips").querySelectorAll("[data-member]").forEach((btn) => {
+    btn.addEventListener("click", () => { state.selectedMemberId = btn.dataset.member; save(); render(); });
+  });
+  $("wallet").style.setProperty("--member", member?.color || COLORS[0]);
+  $("walletLabel").textContent = member ? `בארנק של ${member.name.replace(" (דוגמה)", "")} יש` : "הארנק";
+  $("balance").textContent = member ? money(balanceOf(member.id)) : "—";
+  $("walletSplit").textContent = member && lockedAmount(member.id) > 0
+    ? `זמין להוצאה ${money(availableBalance(member.id))} · נעול ${money(lockedAmount(member.id))} 🔐`
+    : "";
+  const hasGoal = Boolean(member?.goalName && member?.goalAmount > 0);
+  $("goalMini").classList.toggle("hidden", !hasGoal);
+  if (hasGoal) {
+    $("goalMiniName").textContent = `🎯 ${member.goalName}`;
+    $("goalMiniPct").textContent = Math.round(goalPct(member)) + "%";
+    $("goalMiniBar").style.width = goalPct(member) + "%";
+  }
+  const recent = member ? memberTransactions(member.id).slice(0, 3) : [];
+  $("recentTx").innerHTML = recent.length
+    ? recent.map(txHtml).join("")
+    : '<div class="empty"><span class="big">🪙</span>עדיין אין תנועות.<br>בקשו מההורים לשלוח בקשת כסף!</div>';
+  bindDeleteButtons($("recentTx"));
+  const pending = member ? pendingFor(member.id) : [];
+  $("pendingApprovals").innerHTML = pending.length
+    ? `<h2 style="margin-top:18px">⏳ מחכה לאישור שלך!</h2>` + pending.map((r) => pendingHtml(r, { childView: true })).join("")
+    : "";
+  bindPendingButtons($("pendingApprovals"));
+  renderLoan(member);
+}
+function renderLoan(member) {
+  if (!member) { $("loanStatus").innerHTML = ""; return; }
+  const debt = loanDebt(member.id);
+  const loans = activeLoans(member.id);
+  const interest = round2(loans.reduce((sum, l) => sum + (l.interestAccrued || 0), 0));
+  $("loanStatus").innerHTML = debt > 0
+    ? `<div class="calc-result">אני חייב/ת להורים <span class="big">${money(debt)}</span>` +
+      (interest > 0 ? `<br>מתוך זה ריבית שהצטברה: ${money(interest)} (15% בכל שבוע!)` : `<br>בכל שבוע תתווסף ריבית של 15% — כדאי להחזיר מהר!`) +
+      `</div>`
+    : `<div class="muted">אין לי הלוואה כרגע. אפשר לבקש עד ${money(LOAN_MAX)}.</div>`;
+  $("repayForm").classList.toggle("hidden", debt <= 0);
+  if (debt > 0 && document.activeElement !== $("repayAmount")) {
+    $("repayAmount").value = Math.min(debt, Math.max(availableBalance(member.id), 0)) || "";
+    $("repayAmount").max = debt;
+  }
+  $("loanAmount").max = Math.max(LOAN_MAX - debt, 0);
+}
+
+function renderHistory() {
+  const member = selectedMember();
+  $("historySubtitle").textContent = member ? `התנועות של ${member.name}` : "";
+  const query = $("search").value.trim().toLowerCase();
+  const kind = $("kindFilter").value;
+  const txs = (member ? memberTransactions(member.id) : []).filter((t) => {
+    const [, label] = categoryOf(t);
+    const haystack = `${t.description} ${t.store || ""} ${label} ${t.category}`.toLowerCase();
+    return (kind === "all" || t.kind === kind) && (!query || haystack.includes(query));
+  });
+  $("transactions").innerHTML = txs.length
+    ? txs.map(txHtml).join("")
+    : '<div class="empty"><span class="big">🔍</span>אין תנועות שמתאימות.</div>';
+  bindDeleteButtons($("transactions"));
+}
+
+function renderGoal() {
+  const member = selectedMember();
+  const hasGoal = Boolean(member?.goalName && member?.goalAmount > 0);
+  const balance = member ? balanceOf(member.id) : 0;
+  $("goalEmoji").textContent = hasGoal ? (member.goalName.match(/\p{Extended_Pictographic}/u)?.[0] || "🎯") : "🎯";
+  $("goalName").textContent = hasGoal ? member.goalName.replace(/\p{Extended_Pictographic}/u, "").trim() || member.goalName : "עדיין אין יעד";
+  $("goalNumbers").innerHTML = hasGoal
+    ? `חסכתי <b>${money(balance)}</b> מתוך <b>${money(member.goalAmount)}</b>` +
+      (balance >= member.goalAmount ? "<br>🎉 הגעתי ליעד!" : `<br>עוד ${money(member.goalAmount - balance)} ואני שם!`)
+    : "בחרו משהו כיפי לחסוך אליו 👇";
+  $("goalBar").style.width = goalPct(member) + "%";
+  if (document.activeElement !== $("goalNameInput")) $("goalNameInput").value = member?.goalName || "";
+  if (document.activeElement !== $("goalAmountInput")) $("goalAmountInput").value = member?.goalAmount || "";
+
+  const month = today().slice(0, 7);
+  const monthTx = (member ? memberTransactions(member.id) : []).filter((t) => t.date.startsWith(month));
+  $("monthIncome").textContent = money(monthTx.filter((t) => t.kind === "income").reduce((s, t) => s + t.amount, 0));
+  $("monthExpense").textContent = money(monthTx.filter((t) => t.kind === "expense").reduce((s, t) => s + t.amount, 0));
+
+  const svg = $("chart");
+  const txs = member ? [...memberTransactions(member.id)].reverse() : [];
+  let running = 0;
+  const points = txs.map((t) => { running += t.kind === "income" ? t.amount : -t.amount; return { date: t.date, balance: running }; });
+  if (!points.length) {
+    svg.innerHTML = '<text x="320" y="78" text-anchor="middle" fill="#7a7390">אין עדיין תנועות להצגה בגרף</text>';
+    $("chartCaption").textContent = "";
+    renderCalc();
+    return;
+  }
+  const values = [0, ...points.map((p) => p.balance)];
+  const min = Math.min(...values), max = Math.max(...values), span = Math.max(max - min, 1);
+  const x = (i) => 24 + (points.length === 1 ? 296 : i * (592 / (points.length - 1)));
+  const y = (v) => 132 - ((v - min) / span) * 112;
+  svg.innerHTML = `
+    <line x1="24" y1="${y(0)}" x2="616" y2="${y(0)}" stroke="#eee9fb" stroke-width="1"/>
+    <polyline points="${points.map((p, i) => `${x(i)},${y(p.balance)}`).join(" ")}" fill="none"
+      stroke="${escapeHtml(member.color || COLORS[0])}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    ${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.balance)}" r="5" fill="${escapeHtml(member.color || COLORS[0])}"><title>${p.date}: ${money(p.balance)}</title></circle>`).join("")}`;
+  $("chartCaption").textContent = `היתרה שלי לאורך זמן · ${points[0].date} עד ${points[points.length - 1].date}`;
+  renderCalc();
+}
+function renderCalc() {
+  const member = selectedMember();
+  if (!member) { $("calcResult").textContent = "הוסיפו בן משפחה באזור ההורים"; return; }
+  if (!calcTarget) calcTarget = member.goalAmount || 500;
+  if (document.activeElement !== $("calcTarget")) $("calcTarget").value = calcTarget;
+  const target = Number($("calcTarget").value) || calcTarget;
+  const proj = projectSavings(member, target, $("calcLocked").checked);
+  const balance = balanceOf(member.id);
+  if (proj.weeks === 0) {
+    $("calcResult").innerHTML = `🎉 <span class="big">כבר הגעת!</span><br>יש בארנק ${money(balance)}, והיעד הוא ${money(target)}.`;
+  } else if (!Number.isFinite(proj.weeks)) {
+    $("calcResult").innerHTML = `עם ההגדרות הנוכחיות לא נגיע ל־${money(target)}. נסו להגדיל את דמי הכיס השבועיים באזור ההורים.`;
+  } else {
+    const when = new Date(Date.now() + proj.weeks * WEEK_MS).toLocaleDateString("he-IL");
+    const weeksText = proj.weeks === 1 ? "שבוע אחד" : proj.weeks === 2 ? "שבועיים" : `${proj.weeks} שבועות`;
+    $("calcResult").innerHTML =
+      `בעוד <span class="big">${weeksText}</span> תגיע/י ל־${money(target)} 🎯<br>` +
+      `בערך בתאריך ${when}, עם יתרה של ${money(proj.balance)}.<br>` +
+      `מתוך זה, הריבית (${$("calcLocked").checked ? (member.lockedInterestRate ?? 8) : member.interestRate}%) תוסיף <b>${money(proj.interest)}</b> 🌱 והשאר מדמי הכיס השבועיים.`;
+  }
+  $("interestEarned").textContent = money(interestEarned(member.id));
+  $("weeklyAllowance").textContent = money(member.allowanceAmount || 0);
+  const next = new Date(new Date(member.lastWeeklyAt).getTime() + WEEK_MS);
+  $("weeklyNote").textContent =
+    `בכל שבוע: ריבית ${member.interestRate}% על כסף רגיל, ${member.lockedInterestRate ?? 8}% על כסף נעול, + דמי כיס ${money(member.allowanceAmount || 0)}. ` +
+    `הזיכוי הבא: יום ${WEEKDAY_NAMES[state.weeklyDay]} ${next.toLocaleDateString("he-IL")} בשעה ${state.weeklyTime}.`;
+  renderLocks(member);
+}
+function renderLocks(member) {
+  $("lockExplain").textContent =
+    `כסף רגיל מרוויח ${member.interestRate}% בשבוע. כסף שנועלים לשבועיים ומעלה מרוויח ${member.lockedInterestRate ?? 8}% בשבוע, ` +
+    `אבל אי אפשר להוציא אותו עד סוף הנעילה. אם מושכים לפני הזמן, תוספת הריבית מוחזרת והכסף מרוויח ${member.interestRate}% כרגיל.`;
+  $("availableBalance").textContent = money(availableBalance(member.id));
+  $("lockedBalance").textContent = money(lockedAmount(member.id));
+  const locks = (state.locks || [])
+    .filter((l) => l.memberId === member.id)
+    .sort((a, b) => b.startAt.localeCompare(a.startAt));
+  $("locksList").innerHTML = locks.length ? locks.map((lock) => {
+    const unlock = new Date(lock.unlockAt);
+    const daysLeft = Math.max(0, Math.ceil((unlock - Date.now()) / 86400000));
+    const totalMs = unlock - new Date(lock.startAt);
+    const pct = Math.min(100, Math.max(0, (Date.now() - new Date(lock.startAt)) / totalMs * 100));
+    const status = lock.status === "active"
+      ? `נעול עד ${unlock.toLocaleDateString("he-IL")} · עוד ${daysLeft} ימים`
+      : lock.status === "completed" ? "הנעילה הסתיימה והכסף שוחרר 🎉" : "נמשך לפני הזמן — הריבית חושבה כרגיל";
+    return `
+      <div class="tx">
+        <span class="tx-icon">${lock.status === "active" ? "🔐" : "🔓"}</span>
+        <span class="tx-main">
+          <span class="tx-title">${money(lock.amount)} ל־${lock.weeks} שבועות</span><br>
+          <span class="muted">${status}${lock.extraInterestEarned ? ` · תוספת ריבית עד כה ${money(lock.extraInterestEarned)}` : ""}</span>
+          ${lock.status === "active" ? `<span class="bar light" style="display:block;margin-top:7px"><div style="width:${pct}%"></div></span>` : ""}
+        </span>
+        ${lock.status === "active"
+          ? `<button type="button" class="btn danger" data-early-withdraw="${lock.id}">משיכה מוקדמת</button>` : ""}
+      </div>`;
+  }).join("") : '<div class="empty"><span class="big">🔐</span>עדיין אין כסף נעול.<br>נעילה לשבועיים ומעלה נותנת ריבית גבוהה יותר!</div>';
+  $("locksList").querySelectorAll("[data-early-withdraw]").forEach((btn) => {
+    btn.addEventListener("click", () => earlyWithdraw(btn.dataset.earlyWithdraw));
+  });
+}
+function earlyWithdraw(lockId) {
+  const lock = (state.locks || []).find((l) => l.id === lockId);
+  if (!lock || lock.status !== "active") return;
+  const member = state.members.find((m) => m.id === lock.memberId);
+  const clawback = round2(lock.extraInterestEarned || 0);
+  if (!confirm(
+    `למשוך את ${money(lock.amount)} לפני סוף הנעילה?` +
+    (clawback > 0
+      ? `\nתוספת הריבית שכבר התקבלה (${money(clawback)}) תוחזר, כך שהכסף ירוויח ${member.interestRate}% כרגיל במקום ${member.lockedInterestRate ?? 8}%.`
+      : `\nהכסף ירוויח ${member.interestRate}% כרגיל במקום ${member.lockedInterestRate ?? 8}%.`))) return;
+  lock.status = "early-withdrawn";
+  lock.withdrawnAt = new Date().toISOString();
+  if (clawback > 0) {
+    state.transactions.push({
+      id: uid(), memberId: member.id, kind: "expense", category: "interest-clawback",
+      amount: clawback, description: "החזר תוספת ריבית על משיכה מוקדמת מנעילה ↩️",
+      store: "", date: today()
+    });
+  }
+  save(); render();
+  toast(clawback > 0
+    ? `הכסף שוחרר, ותוספת הריבית ${money(clawback)} הוחזרה. הריבית חושבה כ־${member.interestRate}% כרגיל`
+    : "הכסף שוחרר מהנעילה 🔓");
+}
+
+function renderParent() {
+  $("currency").value = state.currency || "ILS";
+  $("memberRows").innerHTML = state.members.map((m) => `
+    <div class="member-row">
+      <span class="avatar-sm" style="background:${escapeHtml(m.color || COLORS[0])}">${escapeHtml(m.name.trim().charAt(0) || "?")}</span>
+      <span style="flex:1;min-width:0">
+        <b>${escapeHtml(m.name)}</b><br>
+        <span class="muted">${m.type === "parent" ? "הורה" : "ילד/ה"} · ${money(balanceOf(m.id))}${m.cardId ? " · כרטיס מקושר 📡" : ""}</span>
+      </span>
+      <button type="button" class="icon-btn" data-delete-member="${m.id}" title="מחיקת בן משפחה" aria-label="מחיקת בן משפחה">🗑</button>
+    </div>`).join("") || '<div class="empty">אין עדיין בני משפחה</div>';
+  $("memberRows").querySelectorAll("[data-delete-member]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const m = state.members.find((x) => x.id === btn.dataset.deleteMember);
+      if (!confirm(`למחוק את ${m.name} ואת כל התנועות שלו/ה?`)) return;
+      state.members = state.members.filter((x) => x.id !== m.id);
+      state.transactions = state.transactions.filter((t) => t.memberId !== m.id);
+      state.pendingRequests = state.pendingRequests.filter((r) => r.memberId !== m.id);
+      state.locks = (state.locks || []).filter((l) => l.memberId !== m.id);
+      state.loans = (state.loans || []).filter((l) => l.memberId !== m.id);
+      if (state.selectedMemberId === m.id) state.selectedMemberId = state.members[0]?.id || null;
+      save(); render(); toast("נמחק");
+    });
+  });
+}
+
+function memberOptions(select, selectedId) {
+  const current = selectedId || select.value;
+  select.innerHTML = state.members.map((m) =>
+    `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join("");
+  if (state.members.some((m) => m.id === current)) select.value = current;
+}
+function renderParentTools() {
+  memberOptions($("parentTxMember"), selectedMember()?.id);
+  memberOptions($("cardMember"), selectedMember()?.id);
+  memberOptions($("allowanceMember"), selectedMember()?.id);
+  $("weeklyDay").value = String(state.weeklyDay ?? 0);
+  if (document.activeElement !== $("weeklyTime")) $("weeklyTime").value = state.weeklyTime || "08:00";
+  $("parentKindIncome").setAttribute("aria-pressed", String(parentTxKind === "income"));
+  $("parentKindExpense").setAttribute("aria-pressed", String(parentTxKind === "expense"));
+  $("parentStoreRow").classList.toggle("hidden", parentTxKind !== "expense");
+  const cats = CATEGORIES[parentTxKind].filter(([v]) => !["interest","interest-clawback","loan","loan-repayment"].includes(v));
+  const currentCat = $("parentTxCategory").value;
+  $("parentTxCategory").innerHTML = cats.map(([v, label, icon]) => `<option value="${v}">${icon} ${label}</option>`).join("");
+  if (cats.some(([v]) => v === currentCat)) $("parentTxCategory").value = currentCat;
+  const pending = pendingFor(null);
+  $("parentPending").innerHTML = pending.length
+    ? pending.map((r) => pendingHtml(r, { childView: false })).join("")
+    : '<div class="empty">אין בקשות ממתינות 🎉</div>';
+  bindPendingButtons($("parentPending"));
+  const cardMember = state.members.find((m) => m.id === $("cardMember").value);
+  $("cardStatus").textContent = cardMember
+    ? (cardMember.cardId ? `ל־${cardMember.name} רשום כרטיס (${cardMember.cardId}).` : `ל־${cardMember.name} עדיין לא רשום כרטיס.`)
+    : "";
+  const allowanceMember = state.members.find((m) => m.id === $("allowanceMember").value);
+  if (allowanceMember) {
+    if (document.activeElement !== $("allowanceAmount")) $("allowanceAmount").value = allowanceMember.allowanceAmount;
+    if (document.activeElement !== $("interestRate")) $("interestRate").value = allowanceMember.interestRate;
+    if (document.activeElement !== $("lockedInterestRate")) $("lockedInterestRate").value = allowanceMember.lockedInterestRate ?? 8;
+    const next = new Date(new Date(allowanceMember.lastWeeklyAt).getTime() + WEEK_MS);
+    $("nextWeekly").textContent = `הזיכוי השבועי הבא ל־${allowanceMember.name}: יום ${WEEKDAY_NAMES[state.weeklyDay]} ${next.toLocaleDateString("he-IL")} בשעה ${state.weeklyTime} (ריבית ${allowanceMember.interestRate}% רגיל / ${allowanceMember.lockedInterestRate ?? 8}% נעול + ${money(allowanceMember.allowanceAmount)}).`;
+  }
+}
+function render() { renderHome(); renderHistory(); renderGoal(); renderParent(); renderParentTools(); }
+
+/* ---------- navigation ---------- */
+function goto(view) {
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
+  document.querySelectorAll("nav.bottom button").forEach((b) => {
+    if (b.dataset.view === view) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+  window.scrollTo({ top: 0 });
+}
+document.querySelectorAll("nav.bottom button").forEach((b) => b.addEventListener("click", () => goto(b.dataset.view)));
+document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => goto(b.dataset.goto)));
+
+/* ---------- parent creates requests ---------- */
+$("parentKindIncome").addEventListener("click", () => { parentTxKind = "income"; renderParentTools(); });
+$("parentKindExpense").addEventListener("click", () => { parentTxKind = "expense"; renderParentTools(); });
+$("parentTxForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const member = state.members.find((m) => m.id === $("parentTxMember").value);
+  if (!member) { toast("קודם הוסיפו בן משפחה"); return; }
+  const amount = Number($("parentTxAmount").value);
+  if (!Number.isFinite(amount) || amount <= 0) { toast("הסכום חייב להיות גדול מאפס"); return; }
+  if (parentTxKind === "expense" && amount > availableBalance(member.id)) {
+    toast(`אין מספיק כסף זמין: ל־${member.name} זמין ${money(availableBalance(member.id))}, נעול ${money(lockedAmount(member.id))} 🔐`);
+    return;
+  }
+  const [, label] = CATEGORIES[parentTxKind].find(([v]) => v === $("parentTxCategory").value) || [];
+  state.pendingRequests.push({
+    id: uid(), memberId: member.id, kind: parentTxKind, category: $("parentTxCategory").value,
+    amount, description: $("parentTxDescription").value.trim() || label || "",
+    store: parentTxKind === "expense" ? $("parentTxStore").value.trim() : "",
+    createdAt: new Date().toISOString()
+  });
+  e.target.reset();
+  save(); render();
+  toast(`הבקשה נשלחה ל־${member.name}. עכשיו אישור בסריקת כרטיס במסך הבית, או אישור הורה כאן 📡`);
+});
+$("calcTarget").addEventListener("input", (e) => { calcTarget = Number(e.target.value) || 0; renderCalc(); });
+$("calcLocked").addEventListener("change", renderCalc);
+
+/* ---------- card registration + weekly settings ---------- */
+function registerCard(memberId, cardId) {
+  const member = state.members.find((m) => m.id === memberId);
+  if (!member || !cardId) return;
+  const other = state.members.find((m) => m.id !== member.id && m.cardId === cardId);
+  if (other && !confirm(`הכרטיס הזה רשום כרגע ל־${other.name}. להעביר אותו ל־${member.name}?`)) return;
+  if (other) other.cardId = "";
+  member.cardId = cardId;
+  save(); render();
+  celebrate(["💳", "⭐", "🎉"]);
+  toast(`הכרטיס נרשם ל־${member.name} 💳`);
+}
+$("registerCardBtn").addEventListener("click", async () => {
+  const memberId = $("cardMember").value;
+  if (!memberId) { toast("קודם הוסיפו בן משפחה"); return; }
+  showApprovalOverlay(`
+    <div class="scan-rings"><div class="scan-card">💳</div></div>
+    <h2 style="font-size:1.6rem">רישום כרטיס חדש</h2>
+    <p>קרבו את הכרטיס החדש לטלפון… 📡</p>
+    <button class="btn" id="approveCancel" type="button">ביטול</button>`);
+  $("approveCancel").addEventListener("click", hideApprovalOverlay);
+  try {
+    const cardId = await scanCard();
+    hideApprovalOverlay();
+    registerCard(memberId, cardId);
+  } catch (err) {
+    hideApprovalOverlay();
+    toast(err.message);
+  }
+});
+$("registerManualCardBtn").addEventListener("click", () => {
+  const cardId = $("manualCardId").value.trim();
+  if (!cardId) { toast("הזינו מזהה כרטיס"); return; }
+  registerCard($("cardMember").value, cardId);
+  $("manualCardId").value = "";
+});
+$("cardMember").addEventListener("change", renderParentTools);
+$("allowanceMember").addEventListener("change", renderParentTools);
+$("saveAllowanceBtn").addEventListener("click", () => {
+  const member = state.members.find((m) => m.id === $("allowanceMember").value);
+  if (!member) return;
+  const newDay = Number($("weeklyDay").value);
+  const newTime = $("weeklyTime").value || "08:00";
+  if (newDay !== state.weeklyDay || newTime !== state.weeklyTime) {
+    state.weeklyDay = newDay;
+    state.weeklyTime = newTime;
+    // Re-align everyone to the new fixed day without back-paying or double-paying.
+    state.members.forEach((m) => {
+      m.lastWeeklyAt = weeklyBoundaryAtOrBefore(new Date(), newDay, newTime).toISOString();
+    });
+  }
+  member.allowanceAmount = Math.max(0, Number($("allowanceAmount").value) || 0);
+  member.interestRate = Math.max(0, Number($("interestRate").value) || 0);
+  member.lockedInterestRate = Math.max(0, Number($("lockedInterestRate").value) || 0);
+  save(); render();
+  toast(`נשמר: זיכוי בכל יום ${WEEKDAY_NAMES[state.weeklyDay]} ב־${state.weeklyTime} · ${money(member.allowanceAmount)} + ריבית ${member.interestRate}% רגיל / ${member.lockedInterestRate}% נעול 🌱`);
+});
+$("simulateWeekBtn").addEventListener("click", () => {
+  const member = state.members.find((m) => m.id === $("allowanceMember").value);
+  if (!member) return;
+  const events = applyWeek(member, new Date());
+  processLoanInterest(member.id).forEach((x) => events.push(`ריבית הלוואה ${money(x.interest)}`));
+  // Test run only: keep the fixed weekly schedule untouched.
+  save(); render();
+  celebrate(["🪙", "🌱", "⭐"]);
+  toast(events.length ? `שבוע עבר ל־${member.name}: ${events.join(" + ")} 🎉` : "לא נוסף כלום — בדקו את ההגדרות");
+});
+
+/* ---------- loans ---------- */
+$("loanForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const member = selectedMember();
+  if (!member) { toast("קודם הוסיפו בן משפחה באזור ההורים"); return; }
+  const amount = round2(Number($("loanAmount").value));
+  if (!Number.isFinite(amount) || amount <= 0) { toast("כמה הלוואה צריך?"); return; }
+  if (loanDebt(member.id) + amount > LOAN_MAX) {
+    toast(`אפשר הלוואה עד ${money(LOAN_MAX)} בסך הכול. החוב הנוכחי: ${money(loanDebt(member.id))}`);
+    return;
+  }
+  if (pendingFor(member.id).some((r) => r.requestType === "loan")) {
+    toast("כבר יש בקשת הלוואה שמחכה לאישור ההורים");
+    return;
+  }
+  state.pendingRequests.push({
+    id: uid(), memberId: member.id, kind: "income", category: "loan", requestType: "loan",
+    amount, description: `בקשת הלוואה של ${money(amount)} בריבית שבועית 15% 🏦`,
+    store: "", createdAt: new Date().toISOString()
+  });
+  e.target.reset();
+  save(); render();
+  toast("בקשת ההלוואה נשלחה להורים 🏦");
+});
+$("repayForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const member = selectedMember();
+  if (!member) return;
+  const amount = round2(Number($("repayAmount").value));
+  if (!Number.isFinite(amount) || amount <= 0) { toast("כמה להחזיר?"); return; }
+  if (amount > loanDebt(member.id)) { toast(`החוב הוא רק ${money(loanDebt(member.id))}`); return; }
+  if (amount > availableBalance(member.id)) {
+    toast(`אין מספיק כסף זמין: זמין ${money(availableBalance(member.id))}`);
+    return;
+  }
+  state.pendingRequests.push({
+    id: uid(), memberId: member.id, kind: "expense", category: "loan-repayment", requestType: "loan-repayment",
+    amount, description: `החזר הלוואה של ${money(amount)} 🏦`,
+    store: "", createdAt: new Date().toISOString()
+  });
+  save(); render();
+  toast("בקשת ההחזר נשלחה לאישור ההורים");
+});
+
+/* ---------- locking money ---------- */
+$("lockForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const member = selectedMember();
+  if (!member) { toast("קודם הוסיפו בן משפחה באזור ההורים"); return; }
+  const amount = round2(Number($("lockAmount").value));
+  const weeks = Number($("lockWeeks").value);
+  if (!Number.isFinite(amount) || amount <= 0) { toast("כמה כסף לנעול?"); return; }
+  if (weeks < 2) { toast("נעילה לריבית גבוהה היא לשבועיים ומעלה"); return; }
+  if (amount > availableBalance(member.id)) {
+    toast(`אפשר לנעול עד ${money(availableBalance(member.id))} — זה הכסף הזמין`);
+    return;
+  }
+  const start = new Date();
+  state.locks.push({
+    id: uid(), memberId: member.id, amount, weeks, status: "active",
+    startAt: start.toISOString(),
+    unlockAt: new Date(start.getTime() + weeks * WEEK_MS).toISOString(),
+    extraInterestEarned: 0
+  });
+  e.target.reset();
+  save(); render();
+  celebrate(["🔐", "🌱", "⭐"]);
+  toast(`ננעלו ${money(amount)} ל־${weeks} שבועות בריבית ${member.lockedInterestRate ?? 8}% 🔐`);
+});
+
+/* ---------- goal / members / settings ---------- */
+$("goalForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const member = selectedMember();
+  if (!member) { toast("קודם הוסיפו בן משפחה באזור ההורים"); return; }
+  member.goalName = $("goalNameInput").value.trim();
+  member.goalAmount = Number($("goalAmountInput").value) || 0;
+  save(); render();
+  celebrate(["🎯", "⭐"]);
+  toast(member.goalName ? `היעד נשמר: ${member.goalName} 🎯` : "היעד נוקה");
+});
+$("memberForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("memberName").value.trim();
+  if (!name) return;
+  const member = {
+    id: uid(), name, type: $("memberType").value, cardId: $("memberCard").value.trim(),
+    color: COLORS[state.members.length % COLORS.length], goalName: "", goalAmount: 0,
+    allowanceAmount: 30, interestRate: 5, lockedInterestRate: 8, ratesMigratedV2: true, weeklyScheduleV1: true,
+    lastWeeklyAt: weeklyBoundaryAtOrBefore(new Date(), state.weeklyDay, state.weeklyTime).toISOString()
+  };
+  state.members.push(member);
+  state.selectedMemberId = member.id;
+  e.target.reset();
+  save(); render(); toast(`${name} נוסף/ה למשפחה 🎉`);
+});
+$("currency").addEventListener("change", (e) => { state.currency = e.target.value; save(); render(); });
+$("search").addEventListener("input", renderHistory);
+$("kindFilter").addEventListener("change", renderHistory);
+$("resetBtn").addEventListener("click", () => {
+  if (!confirm("למחוק את כל בני המשפחה והתנועות מהדפדפן הזה?")) return;
+  state = { currency: state.currency || "ILS", weeklyDay: state.weeklyDay ?? 0, weeklyTime: state.weeklyTime || "08:00", selectedMemberId: null, members: [], transactions: [], pendingRequests: [], locks: [], loans: [] };
+  save(); render(); toast("הנתונים אופסו");
+});
+
+/* ---------- RFID / NFC ---------- */
+async function scanCard() {
+  if (!("NDEFReader" in window)) {
+    throw new Error("הדפדפן או המכשיר אינם תומכים בסריקת NFC/RFID. אפשר להזין מזהה כרטיס ידנית באזור ההורים.");
+  }
+  const reader = new NDEFReader();
+  const controller = new AbortController();
+  await reader.scan({ signal: controller.signal });
+  toast("קרבו את הכרטיס לטלפון… 📡");
+  try {
+    return await new Promise((resolve, reject) => {
+      reader.addEventListener("readingerror", () => reject(new Error("לא הצלחתי לקרוא את הכרטיס")), { once: true });
+      reader.addEventListener("reading", (event) => resolve(event.serialNumber || ""), { once: true });
+    });
+  } finally { controller.abort(); }
+}
+async function scanAndLoadProfile() {
+  showApprovalOverlay(`
+    <div class="scan-rings"><div class="scan-card">💳</div></div>
+    <h2 style="font-size:1.6rem">מי אני?</h2>
+    <p>קרבו את הכרטיס לטלפון כדי לטעון את הפרופיל… 📡</p>
+    <button class="btn" id="approveCancel" type="button">ביטול</button>`);
+  $("approveCancel").addEventListener("click", hideApprovalOverlay);
+  try {
+    const cardId = await scanCard();
+    const member = state.members.find((m) => m.cardId && m.cardId === cardId);
+    if (!member) {
+      showApprovalOverlay(`<div class="scan-success shake">🤔</div>
+        <h2 style="font-size:1.5rem">הכרטיס הזה לא רשום</h2>
+        <p>אפשר לרשום אותו במסך ההורים.</p>`);
+      setTimeout(() => { hideApprovalOverlay(); goto("parent"); }, 2400);
+      return;
+    }
+    state.selectedMemberId = member.id;
+    save(); render(); goto("home");
+    showApprovalOverlay(`<div class="scan-success">👋</div>
+      <h2 style="font-size:1.8rem">שלום, ${escapeHtml(member.name.replace(" (דוגמה)", ""))}!</h2>
+      <p>הפרופיל נטען · בארנק ${money(balanceOf(member.id))}</p>`);
+    celebrate(["⭐", "🎉", "🪙"]);
+    setTimeout(hideApprovalOverlay, 2200);
+  } catch (err) {
+    hideApprovalOverlay();
+    toast(err.message);
+  }
+}
+$("scanBtn").addEventListener("click", scanAndLoadProfile);
+$("scanProfileBtn").addEventListener("click", scanAndLoadProfile);
+$("scanForMemberBtn").addEventListener("click", async () => {
+  try {
+    $("memberCard").value = await scanCard();
+    toast("מזהה הכרטיס נקרא 📡");
+  } catch (err) { toast(err.message); }
+});
+
+/* ---------- init ---------- */
+if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+const weeklySummaries = processWeekly();
+const loanInterestEvents = processLoanInterest();
+const maturedLocks = processLocks();
+save();
+render();
+if (maturedLocks.length) {
+  celebrate(["🔓", "🎉", "⭐"]);
+  toast("נעילה הסתיימה והכסף שוחרר! 🔓 " + maturedLocks.map((l) => money(l.amount)).join(" + "));
+}
+if (loanInterestEvents.length) {
+  toast("התווספה ריבית הלוואה שבועית של 15% 🏦 החוב עכשיו " +
+    loanInterestEvents.map((x) => money(x.outstanding)).join(" + "));
+}
+if (weeklySummaries.length) {
+  celebrate(["🪙", "🌱", "🎉"]);
+  toast("דמי כיס וריבית שבועיים נכנסו! " + weeklySummaries.join(" · "));
+}
+renderFileStatus();
+restoreFileHandle();
+</script>
+</body>
+</html>
