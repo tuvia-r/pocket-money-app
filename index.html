@@ -283,7 +283,7 @@
   }
   .kid-card .kc-name {
     position:absolute; bottom:20%; inset-inline-start:38%; inset-inline-end:5%; z-index:2;
-    font-size:clamp(22px,7vw,34px); font-weight:900; line-height:1.1;
+    font-size:clamp(18px,5.6vw,27px); font-weight:900; line-height:1.1;
     text-shadow:0 2px 10px rgba(0,0,0,.25); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   }
   .kid-card .kc-sub {
@@ -303,19 +303,19 @@
   .theme-dark { background:linear-gradient(135deg,#1e293b,#6d28d9); }
   #printSheet { display:none; }
   @media print {
-    @page { size:A4; margin:10mm; }
+    @page { size:A4; margin:7mm; }
     body > *:not(#printSheet) { display:none !important; }
     body { background:#fff !important; }
     #printSheet { display:block !important; }
-    .print-grid { display:flex; flex-wrap:wrap; gap:6mm; }
-    .print-cell { padding:3mm; border:.25mm dashed #999; border-radius:4mm; }
+    .print-grid { display:flex; flex-wrap:wrap; gap:4mm; }
+    .print-cell { padding:2mm; border:.25mm dashed #999; border-radius:4mm; }
     .print-cell .kid-card {
-      width:85.6mm; height:53.98mm; aspect-ratio:auto; border-radius:3.18mm;
+      width:88mm; height:55.5mm; aspect-ratio:auto; border-radius:3.18mm;
       box-shadow:none;
     }
     .print-cell .kc-brand { font-size:5.2mm; }
     .print-cell .kc-initial { font-size:11mm; }
-    .print-cell .kc-name { font-size:8.5mm; }
+    .print-cell .kc-name { font-size:6.2mm; }
     .print-cell .kc-sub { font-size:4mm; }
     .print-cell .kc-id { font-size:3mm; }
     .print-note { font:12pt system-ui,Arial,sans-serif; color:#333; margin:0 0 5mm; }
@@ -324,7 +324,7 @@
   .card-side-label { text-align:center; font-weight:800; color:var(--muted); margin:10px 0 2px; }
   .kid-card .kc-number {
     position:absolute; bottom:34%; inset-inline:6%; z-index:2; direction:ltr;
-    font-family:"Courier New",monospace; font-weight:700; letter-spacing:.14em;
+    font-family:"Courier New",monospace; font-weight:700; letter-spacing:.07em; white-space:nowrap;
     font-size:clamp(15px,4.8vw,22px); text-shadow:0 1px 2px rgba(0,0,0,.45),0 -1px 1px rgba(255,255,255,.35);
   }
   .kid-card .kc-valid {
@@ -367,7 +367,7 @@
   .print-page { page-break-after:always; }
   .print-page:last-child { page-break-after:auto; }
   @media print {
-    .print-cell .kc-number { font-size:5.4mm; }
+    .print-cell .kc-number { font-size:4.9mm; }
     .print-cell .kc-valid { font-size:2.8mm; }
     .print-cell .kc-valid b { font-size:3.8mm; }
     .print-cell .kc-signature { font-size:5mm; }
@@ -633,7 +633,7 @@
 
     <div class="card">
       <h2>🪪 הנפקת כרטיס לילד</h2>
-      <p class="note">מעלים תמונה, כותבים שם, מדפיסים בצבע, דו־צדדי, בגודל אמיתי של כרטיס אשראי (85.6×54 מ״מ) — חזית וגב כמו כרטיס אמיתי. גוזרים ומדביקים על כרטיס ה־RFID של הילד.</p>
+      <p class="note">מעלים תמונה, כותבים שם, מדפיסים בצבע חזית וגב באותו עמוד, מעט גדול מכרטיס אשראי כדי לכסות אותו לגמרי — גוזרים כל צד בנפרד ומדביקים על כרטיס ה־RFID של הילד.</p>
       <div id="cardPreviewFront"></div>
       <label for="cardMakerPhoto">תמונה</label>
       <input id="cardMakerPhoto" type="file" accept="image/*">
@@ -667,8 +667,8 @@
         <option value="6">6</option>
         <option value="8">8</option>
       </select>
-      <button class="btn primary block" id="printCardBtn" type="button">🖨️ הדפסת הכרטיס דו־צדדי בצבע</button>
-      <p class="note">בחלון ההדפסה חשוב לבחור קנה מידה <b>100%</b> (לא "התאם לעמוד"), הדפסה בצבע, נייר A4, והדפסה דו־צדדית עם <b>היפוך על הצלע הארוכה</b> (flip on long edge) — עמוד ראשון חזיתות, עמוד שני גב, מיושרים זה מול זה. אם המדפסת לא תומכת בדו־צדדי, מדפיסים עמוד ראשון, הופכים את הדף ומדפיסים את השני. גוזרים לאורך שולי הכרטיס ומדביקים על כרטיס פלסטיק/־RFID רגיל. מומלץ לניילן או לכסות בנייר דבק שקוף.</p>
+      <button class="btn primary block" id="printCardBtn" type="button">🖨️ הדפסת חזית וגב בצבע</button>
+      <p class="note">בחלון ההדפסה חשוב לבחור קנה מידה <b>100%</b> (לא "התאם לעמוד"), הדפסה בצבע ונייר A4. החזית והגב מודפסים באותו עמוד — גוזרים כל צד בנפרד ומדביקים על כרטיס פלסטיק/־RFID רגיל. מומלץ לניילן או לכסות בנייר דבק שקוף.</p>
     </div>
 
     <div class="card">
@@ -1924,7 +1924,7 @@ function cardMakerData() {
     generated += String(hash).padStart(10, "0");
   }
   const rawNumber = ("4580" + generated).slice(0, 16);
-  const number = rawNumber.replace(/(\d{4})(?=\d)/g, "$1  ");
+  const number = rawNumber.replace(/(\d{4})(?=\d)/g, "$1 ");
   const cvv = String([...name].reduce((s, c) => s + c.charCodeAt(0), 0) % 900 + 100);
   return { name, sub, member, number, cvv };
 }
@@ -1938,8 +1938,8 @@ function cardFrontHtml() {
     ${photo}
     <span class="kc-chip" style="position:absolute;top:24%;inset-inline-end:6%;z-index:2"></span>
     <div class="kc-number">${number}</div>
-    <div class="kc-name" style="bottom:8%;inset-inline-start:6%">${escapeHtml(name)}</div>
-    <div class="kc-sub" style="bottom:20%;inset-inline-start:6%">${escapeHtml(sub)}</div>
+    <div class="kc-name" style="bottom:6%;inset-inline-start:6%">${escapeHtml(name)}</div>
+    <div class="kc-sub" style="bottom:21%;inset-inline-start:6%">${escapeHtml(sub)}</div>
     <div class="kc-valid">VALID THRU<b>12/30</b></div>
     ${member?.cardId ? `<div class="kc-id" style="display:none">${escapeHtml(member.cardId)}</div>` : ""}
   </div>`;
@@ -2038,19 +2038,11 @@ $("cardPreviewFront").addEventListener("pointerdown", (e) => {
 });
 $("printCardBtn").addEventListener("click", () => {
   const copies = Number($("cardMakerCopies").value) || 1;
-  const fronts = Array.from({ length: copies }, () =>
-    `<div class="print-cell">${cardFrontHtml()}</div>`).join("");
-  // Backs in mirrored column order (2 per row) so duplex flip-on-long-edge aligns.
-  const backOrder = [];
-  for (let i = 0; i < copies; i += 2) {
-    if (i + 1 < copies) backOrder.push(i + 1);
-    backOrder.push(i);
-  }
-  const backs = backOrder.map(() =>
-    `<div class="print-cell">${cardBackHtml()}</div>`).join("");
+  // Front and back side by side on the same page — cut each and stick separately.
+  const pairs = Array.from({ length: copies }, () =>
+    `<div class="print-cell">${cardFrontHtml()}</div><div class="print-cell">${cardBackHtml()}</div>`).join("");
   $("printSheet").innerHTML =
-    `<div class="print-page"><p class="print-note">עמוד 1 — חזית הכרטיס. גודל אמיתי 85.6×54 מ״מ, להדפיס ב־100% ובצבע, דו־צדדי עם היפוך על הצלע הארוכה.</p><div class="print-grid">${fronts}</div></div>` +
-    `<div class="print-page"><p class="print-note">עמוד 2 — גב הכרטיס, מיושר מול החזית בהדפסה דו־צדדית (היפוך על הצלע הארוכה). לגזור ולהדביק על כרטיס פלסטיק/־RFID.</p><div class="print-grid">${backs}</div></div>`;
+    `<div class="print-page"><p class="print-note">חזית וגב הכרטיס באותו עמוד — לגזור כל צד בנפרד ולהדביק על כרטיס הפלסטיק. להדפיס ב־100% ובצבע על A4.</p><div class="print-grid">${pairs}</div></div>`;
   setTimeout(() => window.print(), 60);
 });
 
