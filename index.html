@@ -1008,6 +1008,7 @@ async function ensureFilePermission(handle, request) {
 }
 async function writeDataFile({ silent, bytes = null }) {
   if (!dataFileHandle || !sqlDb) return false;
+  if (/\.json$/i.test(dataFileHandle.name)) return false; // legacy JSON file: never write SQLite into it
   try {
     if (!await ensureFilePermission(dataFileHandle, !silent)) {
       if (!silent) toast("צריך לאשר גישה לקובץ כדי לכתוב אליו");
@@ -1042,9 +1043,12 @@ async function downloadOrShare() {
 }
 function renderFileStatus() {
   const el = $("fileStatus");
-  if (dataFileHandle) {
+  if (dataFileHandle && /\.json$/i.test(dataFileHandle.name)) {
+    el.className = "file-status";
+    el.textContent = `הקובץ המקושר "${dataFileHandle.name}" הוא קובץ ה־JSON הישן. הנתונים כבר עברו ל־SQLite בדפדפן, אבל הם לא נכתבים לקובץ ה־JSON. לחצו על "שמירה לקובץ במכשיר" כדי ליצור ולקשר קובץ "${normalizeDataFileName(state.dataFileName)}" חדש.`;
+  } else if (dataFileHandle) {
     el.className = "file-status ok";
-    el.textContent = `מקושר לקובץ "${dataFileHandle.name}" במכשיר. כל שינוי נכתב אליו אוטומטית (ייתכן שהדפדפן יבקש אישור מחדש אחרי סגירה).`;
+    el.textContent = `מקושר לקובץ ה־SQLite "${dataFileHandle.name}" במכשיר. כל שינוי נכתב אליו אוטומטית (ייתכן שהדפדפן יבקש אישור מחדש אחרי סגירה).`;
   } else if (canUseFileApi()) {
     el.className = "file-status";
     el.textContent = "הדפדפן הזה מאפשר לקשר קובץ אמיתי במכשיר. לחצו על הכפתור ובחרו איפה לשמור — מאז הנתונים ייכתבו לשם אוטומטית.";
