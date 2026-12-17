@@ -591,13 +591,7 @@
     <div class="card">
       <h2>🪪 הנפקת כרטיס לילד</h2>
       <p class="note">מעלים תמונה, כותבים שם, מדפיסים בצבע, דו־צדדי, בגודל אמיתי של כרטיס אשראי (85.6×54 מ״מ) — חזית וגב כמו כרטיס אמיתי. גוזרים ומדביקים על כרטיס ה־RFID של הילד.</p>
-      <div id="cardPreview"></div>
-      <label for="cardMakerMember">ילד/ה מהמשפחה</label>
-      <select id="cardMakerMember"></select>
-      <label for="cardMakerName">שם על הכרטיס</label>
-      <input id="cardMakerName" type="text" maxlength="30" placeholder="לדוגמה: נועה">
-      <label for="cardMakerSub">כיתוב נוסף</label>
-      <input id="cardMakerSub" type="text" maxlength="40" placeholder="לדוגמה: כרטיס דמי כיס">
+      <div id="cardPreviewFront"></div>
       <label for="cardMakerPhoto">תמונה</label>
       <input id="cardMakerPhoto" type="file" accept="image/*">
       <p class="note">אחרי העלאת תמונה אפשר לגרור אותה בתצוגה המקדימה כדי להזיז, ולהגדיל או להקטין עם המחוון.</p>
@@ -606,7 +600,13 @@
       <div class="photo-controls">
         <button class="btn block" id="cardPhotoCenterBtn" type="button">🎯 מרכוז התמונה</button>
         <button class="btn block" id="cardPhotoResetBtn" type="button">↺ איפוס תמונה</button>
-      </div>
+      </div>      <div id="cardPreviewBack"></div>
+      <label for="cardMakerMember">ילד/ה מהמשפחה</label>
+      <select id="cardMakerMember"></select>
+      <label for="cardMakerName">שם על הכרטיס</label>
+      <input id="cardMakerName" type="text" maxlength="30" placeholder="לדוגמה: נועה">
+      <label for="cardMakerSub">כיתוב נוסף</label>
+      <input id="cardMakerSub" type="text" maxlength="40" placeholder="לדוגמה: כרטיס דמי כיס">
       <label for="cardMakerTheme">צבע הכרטיס</label>
       <select id="cardMakerTheme">
         <option value="theme-purple">סגול־ורוד</option>
@@ -1988,8 +1988,9 @@ function cardBackHtml() {
 }
 function cardMakerHtml() { return cardFrontHtml(); }
 function renderCardPreview() {
-  $("cardPreview").innerHTML =
-    `<div class="card-side-label">חזית הכרטיס</div><div class="card-preview-wrap">${cardFrontHtml()}</div>` +
+  $("cardPreviewFront").innerHTML =
+    `<div class="card-side-label">חזית הכרטיס</div><div class="card-preview-wrap">${cardFrontHtml()}</div>`;
+  $("cardPreviewBack").innerHTML =
     `<div class="card-side-label">גב הכרטיס</div><div class="card-preview-wrap">${cardBackHtml()}</div>`;
 }
 function renderCardMaker() {
@@ -2024,7 +2025,7 @@ $("cardMakerPhoto").addEventListener("change", (e) => {
   reader.readAsDataURL(file);
 });
 function applyCardPhotoTransform() {
-  document.querySelectorAll("#cardPreview .kc-photo-img").forEach((img) => {
+  document.querySelectorAll("#cardPreviewFront .kc-photo-img").forEach((img) => {
     img.style.transform = `translate(${cardPhotoTransform.x}%,${cardPhotoTransform.y}%) scale(${cardPhotoTransform.scale})`;
   });
 }
@@ -2043,7 +2044,7 @@ $("cardPhotoResetBtn").addEventListener("click", () => {
   applyCardPhotoTransform();
 });
 // Drag the photo inside its circle in the preview.
-$("cardPreview").addEventListener("pointerdown", (e) => {
+$("cardPreviewFront").addEventListener("pointerdown", (e) => {
   const wrap = e.target.closest(".kc-photo-wrap");
   if (!wrap) return;
   e.preventDefault();
