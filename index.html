@@ -23,6 +23,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#6d28d9">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="דמי כיס">
 <title>דמי כיס — Pocket Money</title>
 <style>
   :root {
@@ -457,6 +464,12 @@
       <div class="note" id="nextWeekly" style="margin-top:10px"></div>
     </div>
 
+    <div class="card" id="installCard">
+      <h2>📲 התקנת האפליקציה</h2>
+      <p class="note" id="installNote">אפשר להתקין את האפליקציה על מסך הבית, בלי חנות אפליקציות. אחרי ההתקנה היא תיפתח במסך מלא ותעבוד גם בלי אינטרנט.</p>
+      <button class="btn primary block" id="installBtn" type="button">התקנת האפליקציה במכשיר</button>
+    </div>
+
     <div class="card">
       <h2>💾 שמירה לקובץ בטלפון</h2>
       <div class="file-status" id="fileStatus">בודק מה הדפדפן מאפשר…</div>
@@ -812,6 +825,44 @@ function renderFileStatus() {
     el.textContent = "הדפדפן הזה לא מאפשר לדף לכתוב ישירות לקובץ במכשיר. הכפתור למטה יוריד או ישתף את קובץ הנתונים, ואפשר לפתוח אותו כאן בחזרה בכל מכשיר.";
   }
 }
+/* ---- PWA install ---- */
+let deferredInstallPrompt = null;
+const isStandaloneApp = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+if (isStandaloneApp) {
+  $("installNote").textContent = "האפליקציה כבר מותקנת במכשיר הזה 🎉";
+  $("installBtn").classList.add("hidden");
+}
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+});
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  $("installNote").textContent = "האפליקציה הותקנה 🎉 אפשר לפתוח אותה ממסך הבית.";
+  $("installBtn").classList.add("hidden");
+  toast("האפליקציה הותקנה במכשיר 🎉");
+});
+$("installBtn").addEventListener("click", async () => {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+    deferredInstallPrompt = null;
+    if (choice?.outcome === "accepted") toast("מתקין את האפליקציה…");
+    return;
+  }
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    alert("להתקנה באייפון:\n1. לחצו על כפתור השיתוף בתחתית הדפדפן\n2. בחרו \"הוספה למסך הבית\"\n3. אשרו עם \"הוסף\"");
+  } else if (/Android/i.test(ua)) {
+    alert("להתקנה באנדרואיד:\n1. פתחו את תפריט הדפדפן (⋮)\n2. בחרו \"התקנת אפליקציה\" או \"הוספה למסך הבית\"\n\nאם האפשרות לא מופיעה, רעננו את הדף ונסו שוב בעוד רגע.");
+  } else {
+    alert("להתקנה מהמחשב:\nלחצו על סמל ההתקנה בשורת הכתובת של הדפדפן, או בתפריט הדפדפן בחרו \"התקנת אפליקציה\".");
+  }
+});
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
 $("saveFileBtn").addEventListener("click", async () => {
   if (dataFileHandle && await writeDataFile({ silent: false })) return;
   if (canUseFileApi()) {
