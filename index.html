@@ -1918,9 +1918,20 @@ function cardMakerData() {
   const name = $("cardMakerName").value.trim() || "שם הילד";
   const sub = $("cardMakerSub").value.trim() || "כרטיס דמי כיס";
   const member = state.members.find((m) => m.id === $("cardMakerMember").value);
-  const digits = String(member?.cardId || "").replace(/\D/g, "");
-  const last4 = (digits.slice(-4) || "2026").padStart(4, "0");
-  const number = `4580  ••••  ••••  ${last4}`;
+  // Full 16-digit card number, stable per child: derived from the member id
+  // (and card id when registered), so reprints show the same number.
+  const seedText = `${member?.id || name}|${member?.cardId || ""}|${name}`;
+  let hash = 2166136261;
+  let generated = "";
+  for (let i = 0; generated.length < 12; i++) {
+    for (const ch of seedText + ":" + i) {
+      hash ^= ch.charCodeAt(0);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    generated += String(hash).padStart(10, "0");
+  }
+  const rawNumber = ("4580" + generated).slice(0, 16);
+  const number = rawNumber.replace(/(\d{4})(?=\d)/g, "$1  ");
   const cvv = String([...name].reduce((s, c) => s + c.charCodeAt(0), 0) % 900 + 100);
   return { name, sub, member, number, cvv };
 }
