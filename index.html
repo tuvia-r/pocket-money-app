@@ -246,30 +246,7 @@
   .segmented button { border:2px solid var(--line); border-radius:16px; padding:12px; font-weight:850; background:#fff; }
   .segmented button[aria-pressed="true"] { border-color:var(--brand); background:#f1eafd; color:var(--brand); }
 
-  /* ---------- parent transaction management (delete only here) ---------- */
-function renderParentTxList() {
-  const select = $("parentTxListMember");
-  const current = select.value;
-  select.innerHTML = state.members.map((m) =>
-    `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join("");
-  if (state.members.some((m) => m.id === current)) select.value = current;
-  else if (state.selectedMemberId) select.value = state.selectedMemberId;
-  const memberId = select.value;
-  const query = $("parentTxSearch").value.trim().toLowerCase();
-  const txs = (memberId ? memberTransactions(memberId) : []).filter((t) => {
-    const [, label] = categoryOf(t);
-    return !query || `${t.description} ${t.store || ""} ${label} ${t.category}`.toLowerCase().includes(query);
-  });
-  $("parentTxList").innerHTML = txs.length
-    ? txs.slice(0, 100).map((t) => txHtml(t, { deletable: true })).join("") +
-      (txs.length > 100 ? `<p class="note">מוצגות 100 התנועות האחרונות מתוך ${txs.length}. חפשו כדי לצמצם.</p>` : "")
-    : '<div class="empty">אין תנועות להצגה.</div>';
-  bindDeleteButtons($("parentTxList"));
-}
-$("parentTxListMember").addEventListener("change", renderParentTxList);
-$("parentTxSearch").addEventListener("input", renderParentTxList);
-
-/* ---------- card maker ---------- */
+  /* ---------- card maker ---------- */
   .card-preview-wrap { display:flex; justify-content:center; padding:8px 0 4px; }
   .kid-card {
     width:min(100%, 420px); aspect-ratio:85.6 / 53.98; border-radius:18px;
@@ -1845,6 +1822,30 @@ function renderParentTools() {
   }
 }
 function render() { renderHome(); renderHistory(); renderGoal(); renderParent(); renderParentTools(); renderParentTxList(); renderCardMaker(); }
+
+
+/* ---------- parent transaction management (delete only here) ---------- */
+function renderParentTxList() {
+  const select = $("parentTxListMember");
+  const current = select.value;
+  select.innerHTML = state.members.map((m) =>
+    `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join("");
+  if (state.members.some((m) => m.id === current)) select.value = current;
+  else if (state.selectedMemberId) select.value = state.selectedMemberId;
+  const memberId = select.value;
+  const query = $("parentTxSearch").value.trim().toLowerCase();
+  const txs = (memberId ? memberTransactions(memberId) : []).filter((t) => {
+    const [, label] = categoryOf(t);
+    return !query || `${t.description} ${t.store || ""} ${label} ${t.category}`.toLowerCase().includes(query);
+  });
+  $("parentTxList").innerHTML = txs.length
+    ? txs.slice(0, 100).map((t) => txHtml(t, { deletable: true })).join("") +
+      (txs.length > 100 ? `<p class="note">מוצגות 100 התנועות האחרונות מתוך ${txs.length}. חפשו כדי לצמצם.</p>` : "")
+    : '<div class="empty">אין תנועות להצגה.</div>';
+  bindDeleteButtons($("parentTxList"));
+}
+$("parentTxListMember").addEventListener("change", renderParentTxList);
+$("parentTxSearch").addEventListener("input", renderParentTxList);
 
 
 /* ---------- card maker ---------- */
