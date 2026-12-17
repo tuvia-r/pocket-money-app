@@ -387,6 +387,12 @@
     -webkit-user-drag:none; user-select:none;
   }
   .photo-controls { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-top:8px; }
+
+  /* Parent transaction list: show ~10 rows, scroll for the rest */
+  #parentTxList {
+    max-height: 640px; overflow-y: auto; overscroll-behavior: contain;
+    padding-inline-end: 4px; scrollbar-width: thin;
+  }
 </style>
 </head>
 <body>
