@@ -461,6 +461,10 @@
       <h2>💾 שמירה לקובץ בטלפון</h2>
       <div class="file-status" id="fileStatus">בודק מה הדפדפן מאפשר…</div>
       <button class="btn primary block" id="saveFileBtn" type="button">שמירה לקובץ במכשיר</button>
+      <label for="localFilePath">נתיב הקובץ המקומי</label>
+      <input id="localFilePath" type="text" placeholder="לדוגמה: /storage/emulated/0/Download/pocket-money.json">
+      <button class="btn block" id="copyFilePathBtn" type="button">📋 העתקת נתיב הקובץ</button>
+      <p class="note">הדפדפן לא חושף לאפליקציה את הנתיב המלא של קובץ מקושר, מטעמי פרטיות — רק את שמו. אפשר להדביק כאן את הנתיב פעם אחת, והכפתור יעתיק אותו בכל פעם. אם השדה ריק, יועתק שם הקובץ המקושר.</p>
       <button class="btn block" id="openFileBtn" type="button">פתיחת קובץ נתונים קיים</button>
       <input class="hidden" id="importFile" type="file" accept="application/json">
       <p class="note">
@@ -591,6 +595,7 @@ function nextWeeklyBoundary(from = new Date()) {
   return new Date(weeklyBoundaryAtOrBefore(from, state.weeklyDay, state.weeklyTime).getTime() + WEEK_MS);
 }
 function normalize(data) {
+  data.localFilePath = typeof data.localFilePath === "string" ? data.localFilePath : "";
   data.weeklyDay = Number.isInteger(data.weeklyDay) ? data.weeklyDay : 0;
   data.weeklyTime = /^\d{2}:\d{2}$/.test(data.weeklyTime || "") ? data.weeklyTime : "08:00";
   data.pendingRequests = Array.isArray(data.pendingRequests) ? data.pendingRequests : [];
@@ -824,6 +829,24 @@ $("saveFileBtn").addEventListener("click", async () => {
     }
   }
   downloadOrShare();
+});
+$("localFilePath").addEventListener("change", (e) => {
+  state.localFilePath = e.target.value.trim();
+  save();
+});
+$("copyFilePathBtn").addEventListener("click", async () => {
+  const path = $("localFilePath").value.trim() || state.localFilePath || dataFileHandle?.name || "";
+  if (!path) { toast("אין עדיין קובץ מקושר או נתיב שמור להעתקה"); return; }
+  try {
+    await navigator.clipboard.writeText(path);
+    toast("הנתיב הועתק 📋 " + path);
+  } catch {
+    const input = $("localFilePath");
+    if (!input.value) input.value = path;
+    input.focus(); input.select();
+    document.execCommand?.("copy");
+    toast("הנתיב סומן להעתקה 📋 " + path);
+  }
 });
 $("openFileBtn").addEventListener("click", async () => {
   if (canUseFileApi()) {
@@ -1356,6 +1379,7 @@ function renderParentTools() {
   memberOptions($("cardMember"), selectedMember()?.id);
   memberOptions($("allowanceMember"), selectedMember()?.id);
   $("weeklyDay").value = String(state.weeklyDay ?? 0);
+  if (document.activeElement !== $("localFilePath")) $("localFilePath").value = state.localFilePath || "";
   if (document.activeElement !== $("weeklyTime")) $("weeklyTime").value = state.weeklyTime || "08:00";
   $("parentKindIncome").setAttribute("aria-pressed", String(parentTxKind === "income"));
   $("parentKindExpense").setAttribute("aria-pressed", String(parentTxKind === "expense"));
