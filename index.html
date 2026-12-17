@@ -1551,7 +1551,16 @@ function txHtml(t, { deletable = false } = {}) {
 function bindDeleteButtons(box) {
   box.querySelectorAll("[data-delete-tx]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (!confirm("למחוק את התנועה הזו? היתרה תחושב מחדש.")) return;
+      if (btn.dataset.confirming !== "1") {
+        btn.dataset.confirming = "1";
+        btn.textContent = "בטוח?";
+        btn.title = "לחצו שוב כדי למחוק את התנועה";
+        setTimeout(() => {
+          if (btn.isConnected) { btn.dataset.confirming = ""; btn.textContent = "🗑"; }
+        }, 4000);
+        toast("למחיקת התנועה לחצו שוב על \"בטוח?\"");
+        return;
+      }
       state.transactions = state.transactions.filter((t) => t.id !== btn.dataset.deleteTx);
       save(); render(); toast("התנועה נמחקה");
     });
