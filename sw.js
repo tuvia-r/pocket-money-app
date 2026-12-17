@@ -1,4 +1,4 @@
-const CACHE = "pocket-money-v13";
+const CACHE = "pocket-money-v14";
 const ASSETS = ["./", "./index.html", "./pocket-money.html", "./manifest.webmanifest", "./sql-wasm.js", "./sql-wasm.wasm", "./icons/icon-192.png", "./icons/icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(ASSETS.map((a) => c.add(a)))).then(() => self.skipWaiting()));

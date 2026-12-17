@@ -553,8 +553,8 @@
         <select id="parentTxMember"></select>
         <label>מה קורה?</label>
         <div class="segmented">
-          <button type="button" id="parentKindIncome" aria-pressed="true">🪙 הילד מקבל</button>
-          <button type="button" id="parentKindExpense" aria-pressed="false">🛒 הילד מוציא</button>
+          <button type="button" id="parentKindIncome" aria-pressed="false">🪙 הילד מקבל</button>
+          <button type="button" id="parentKindExpense" aria-pressed="true">🛒 הילד מוציא</button>
         </div>
         <label for="parentTxAmount">סכום</label>
         <input id="parentTxAmount" type="number" min="0.1" step="0.1" required placeholder="20">
@@ -832,7 +832,7 @@ function normalize(data) {
   return data;
 }
 let state = load();
-let parentTxKind = "income";
+let parentTxKind = "expense";
 let calcTarget = 0;
 let txKind = "income";
 let txCategory = CATEGORIES.income[0][0];
