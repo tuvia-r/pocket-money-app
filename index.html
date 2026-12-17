@@ -573,13 +573,49 @@
     </div>
 
     <div class="card">
-      <h2>🧾 ניהול ומחיקת תנועות</h2>
-      <p class="note">מחיקת תנועות אפשרית רק מכאן, בעמוד ההורה.</p>
-      <label for="parentTxListMember">בן משפחה</label>
-      <select id="parentTxListMember"></select>
-      <label for="parentTxSearch">חיפוש תנועה</label>
-      <input id="parentTxSearch" type="search" placeholder="חיפוש לפי תיאור, חנות או קטגוריה">
-      <div id="parentTxList"></div>
+      <h2>🌱 דמי כיס וריבית שבועיים</h2>
+      <p class="note">אוטומטית בכל שבוע: קודם ריבית זכות על היתרה מהשבועות הקודמים (5% רגיל, 8% לכסף שנעול לשבועיים ומעלה), ואז דמי הכיס השבועיים. משיכה מוקדמת מנעילה מחזירה את תוספת הריבית, כך שהכסף מרוויח 5% כרגיל. אם האפליקציה לא נפתחה כמה שבועות, היא תשלים את כל השבועות בפתיחה הבאה.</p>
+      <label for="weeklyDay">יום הזיכוי השבועי</label>
+      <select id="weeklyDay">
+        <option value="0">יום ראשון</option>
+        <option value="1">יום שני</option>
+        <option value="2">יום שלישי</option>
+        <option value="3">יום רביעי</option>
+        <option value="4">יום חמישי</option>
+        <option value="5">יום שישי</option>
+        <option value="6">יום שבת</option>
+      </select>
+      <label for="weeklyTime">שעת הזיכוי</label>
+      <input id="weeklyTime" type="time" value="08:00">
+      <label for="allowanceMember">עבור מי?</label>
+      <select id="allowanceMember"></select>
+      <label for="allowanceAmount">דמי כיס בשבוע</label>
+      <input id="allowanceAmount" type="number" min="0" step="1">
+      <label for="interestRate">ריבית שבועית רגילה באחוזים</label>
+      <input id="interestRate" type="number" min="0" step="0.1">
+      <label for="lockedInterestRate">ריבית שבועית לכסף נעול באחוזים</label>
+      <input id="lockedInterestRate" type="number" min="0" step="0.1">
+      <button class="btn primary block" id="saveAllowanceBtn" type="button">שמירת ההגדרות</button>
+      <button class="btn block" id="simulateWeekBtn" type="button">⏩ הרצת שבוע עכשיו (לבדיקה)</button>
+      <div class="note" id="nextWeekly" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>👨‍👩‍👧 בני המשפחה</h2>
+      <div id="memberRows"></div>
+      <form id="memberForm">
+        <label for="memberName">שם</label>
+        <input id="memberName" type="text" required maxlength="60" placeholder="לדוגמה: נועה">
+        <label for="memberType">סוג</label>
+        <select id="memberType">
+          <option value="child">ילד/ה</option>
+          <option value="parent">הורה</option>
+        </select>
+        <label for="memberCard">מזהה כרטיס RFID (אופציונלי)</label>
+        <input id="memberCard" type="text" maxlength="80" placeholder="סרקו או הקלידו">
+        <button class="btn block" id="scanForMemberBtn" type="button">📡 סריקת כרטיס לשדה</button>
+        <button class="btn primary block" type="submit">הוספת בן משפחה</button>
+      </form>
     </div>
 
     <div class="card">
@@ -635,40 +671,6 @@
     </div>
 
     <div class="card">
-      <h2>🌱 דמי כיס וריבית שבועיים</h2>
-      <p class="note">אוטומטית בכל שבוע: קודם ריבית זכות על היתרה מהשבועות הקודמים (5% רגיל, 8% לכסף שנעול לשבועיים ומעלה), ואז דמי הכיס השבועיים. משיכה מוקדמת מנעילה מחזירה את תוספת הריבית, כך שהכסף מרוויח 5% כרגיל. אם האפליקציה לא נפתחה כמה שבועות, היא תשלים את כל השבועות בפתיחה הבאה.</p>
-      <label for="weeklyDay">יום הזיכוי השבועי</label>
-      <select id="weeklyDay">
-        <option value="0">יום ראשון</option>
-        <option value="1">יום שני</option>
-        <option value="2">יום שלישי</option>
-        <option value="3">יום רביעי</option>
-        <option value="4">יום חמישי</option>
-        <option value="5">יום שישי</option>
-        <option value="6">יום שבת</option>
-      </select>
-      <label for="weeklyTime">שעת הזיכוי</label>
-      <input id="weeklyTime" type="time" value="08:00">
-      <label for="allowanceMember">עבור מי?</label>
-      <select id="allowanceMember"></select>
-      <label for="allowanceAmount">דמי כיס בשבוע</label>
-      <input id="allowanceAmount" type="number" min="0" step="1">
-      <label for="interestRate">ריבית שבועית רגילה באחוזים</label>
-      <input id="interestRate" type="number" min="0" step="0.1">
-      <label for="lockedInterestRate">ריבית שבועית לכסף נעול באחוזים</label>
-      <input id="lockedInterestRate" type="number" min="0" step="0.1">
-      <button class="btn primary block" id="saveAllowanceBtn" type="button">שמירת ההגדרות</button>
-      <button class="btn block" id="simulateWeekBtn" type="button">⏩ הרצת שבוע עכשיו (לבדיקה)</button>
-      <div class="note" id="nextWeekly" style="margin-top:10px"></div>
-    </div>
-
-    <div class="card" id="installCard">
-      <h2>📲 התקנת האפליקציה</h2>
-      <p class="note" id="installNote">אפשר להתקין את האפליקציה על מסך הבית, בלי חנות אפליקציות. אחרי ההתקנה היא תיפתח במסך מלא ותעבוד גם בלי אינטרנט.</p>
-      <button class="btn primary block" id="installBtn" type="button">התקנת האפליקציה במכשיר</button>
-    </div>
-
-    <div class="card">
       <h2>💾 שמירה לקובץ בטלפון</h2>
       <div class="file-status" id="fileStatus">בודק מה הדפדפן מאפשר…</div>
       <label for="dataFileName">שם קובץ ה־DB</label>
@@ -686,24 +688,6 @@
     </div>
 
     <div class="card">
-      <h2>👨‍👩‍👧 בני המשפחה</h2>
-      <div id="memberRows"></div>
-      <form id="memberForm">
-        <label for="memberName">שם</label>
-        <input id="memberName" type="text" required maxlength="60" placeholder="לדוגמה: נועה">
-        <label for="memberType">סוג</label>
-        <select id="memberType">
-          <option value="child">ילד/ה</option>
-          <option value="parent">הורה</option>
-        </select>
-        <label for="memberCard">מזהה כרטיס RFID (אופציונלי)</label>
-        <input id="memberCard" type="text" maxlength="80" placeholder="סרקו או הקלידו">
-        <button class="btn block" id="scanForMemberBtn" type="button">📡 סריקת כרטיס לשדה</button>
-        <button class="btn primary block" type="submit">הוספת בן משפחה</button>
-      </form>
-    </div>
-
-    <div class="card">
       <h2>הגדרות</h2>
       <label for="currency">מטבע</label>
       <select id="currency">
@@ -713,7 +697,17 @@
       </select>
       <button class="btn danger block" id="resetBtn" type="button">איפוס כל הנתונים</button>
     </div>
-  </section>
+  
+    <div class="card">
+      <h2>🧾 ניהול ומחיקת תנועות</h2>
+      <p class="note">מחיקת תנועות אפשרית רק מכאן, בעמוד ההורה.</p>
+      <label for="parentTxListMember">בן משפחה</label>
+      <select id="parentTxListMember"></select>
+      <label for="parentTxSearch">חיפוש תנועה</label>
+      <input id="parentTxSearch" type="search" placeholder="חיפוש לפי תיאור, חנות או קטגוריה">
+      <div id="parentTxList"></div>
+    </div>
+</section>
 
 </div>
 
@@ -1257,40 +1251,6 @@ function renderFileStatus() {
     el.textContent = "הדפדפן הזה לא מאפשר לדף לכתוב ישירות לקובץ במכשיר. הכפתור למטה יוריד או ישתף את קובץ הנתונים, ואפשר לפתוח אותו כאן בחזרה בכל מכשיר.";
   }
 }
-/* ---- PWA install ---- */
-let deferredInstallPrompt = null;
-const isStandaloneApp = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-if (isStandaloneApp) {
-  $("installNote").textContent = "האפליקציה כבר מותקנת במכשיר הזה 🎉";
-  $("installBtn").classList.add("hidden");
-}
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-});
-window.addEventListener("appinstalled", () => {
-  deferredInstallPrompt = null;
-  $("installNote").textContent = "האפליקציה הותקנה 🎉 אפשר לפתוח אותה ממסך הבית.";
-  $("installBtn").classList.add("hidden");
-  toast("האפליקציה הותקנה במכשיר 🎉");
-});
-$("installBtn").addEventListener("click", async () => {
-  if (deferredInstallPrompt) {
-    deferredInstallPrompt.prompt();
-    const choice = await deferredInstallPrompt.userChoice.catch(() => null);
-    deferredInstallPrompt = null;
-    if (choice?.outcome === "accepted") toast("מתקין את האפליקציה…");
-    return;
-  }
-  const ua = navigator.userAgent;
-  if (/iPhone|iPad|iPod/i.test(ua)) {
-    alert("להתקנה באייפון:\n1. לחצו על כפתור השיתוף בתחתית הדפדפן\n2. בחרו \"הוספה למסך הבית\"\n3. אשרו עם \"הוסף\"");
-  } else if (/Android/i.test(ua)) {
-    alert("להתקנה באנדרואיד:\n1. פתחו את תפריט הדפדפן (⋮)\n2. בחרו \"התקנת אפליקציה\" או \"הוספה למסך הבית\"\n\nאם האפשרות לא מופיעה, רעננו את הדף ונסו שוב בעוד רגע.");
-  } else {
-    alert("להתקנה מהמחשב:\nלחצו על סמל ההתקנה בשורת הכתובת של הדפדפן, או בתפריט הדפדפן בחרו \"התקנת אפליקציה\".");
-  }
-});
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
@@ -1917,10 +1877,10 @@ function render() { renderHome(); renderHistory(); renderGoal(); renderParent();
 function renderParentTxList() {
   const select = $("parentTxListMember");
   const current = select.value;
-  select.innerHTML = state.members.map((m) =>
+  select.innerHTML = '<option value="">בחרו בן משפחה כדי להציג תנועות…</option>' +
+    state.members.map((m) =>
     `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join("");
-  if (state.members.some((m) => m.id === current)) select.value = current;
-  else if (state.selectedMemberId) select.value = state.selectedMemberId;
+  select.value = state.members.some((m) => m.id === current) ? current : "";
   const memberId = select.value;
   const query = $("parentTxSearch").value.trim().toLowerCase();
   const txs = (memberId ? memberTransactions(memberId) : []).filter((t) => {
@@ -1930,7 +1890,7 @@ function renderParentTxList() {
   $("parentTxList").innerHTML = txs.length
     ? txs.slice(0, 100).map((t) => txHtml(t, { deletable: true })).join("") +
       (txs.length > 100 ? `<p class="note">מוצגות 100 התנועות האחרונות מתוך ${txs.length}. חפשו כדי לצמצם.</p>` : "")
-    : '<div class="empty">אין תנועות להצגה.</div>';
+    : `<div class="empty">${memberId ? "אין תנועות להצגה." : "בחרו בן משפחה כדי להציג את התנועות שלו."}</div>`;
   bindDeleteButtons($("parentTxList"));
 }
 $("parentTxListMember").addEventListener("change", renderParentTxList);
