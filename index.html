@@ -464,7 +464,7 @@
       <label for="localFilePath">נתיב הקובץ המקומי</label>
       <input id="localFilePath" type="text" placeholder="לדוגמה: /storage/emulated/0/Download/pocket-money.json">
       <button class="btn block" id="copyFilePathBtn" type="button">📋 העתקת נתיב הקובץ</button>
-      <p class="note">הדפדפן לא חושף לאפליקציה את הנתיב המלא של קובץ מקושר, מטעמי פרטיות — רק את שמו. אפשר להדביק כאן את הנתיב פעם אחת, והכפתור יעתיק אותו בכל פעם. אם השדה ריק, יועתק שם הקובץ המקושר.</p>
+      <p class="note">הדפדפן לא חושף לאפליקציה את הנתיב המלא של קובץ מקושר, מטעמי פרטיות — רק את שמו. אפשר להדביק כאן את הנתיב פעם אחת, והכפתור יעתיק אותו בכל פעם. אם השדה ריק, הכפתור יבקש להדביק את הנתיב המלא פעם אחת וישמור אותו.</p>
       <button class="btn block" id="openFileBtn" type="button">פתיחת קובץ נתונים קיים</button>
       <input class="hidden" id="importFile" type="file" accept="application/json">
       <p class="note">
@@ -835,8 +835,23 @@ $("localFilePath").addEventListener("change", (e) => {
   save();
 });
 $("copyFilePathBtn").addEventListener("click", async () => {
-  const path = $("localFilePath").value.trim() || state.localFilePath || dataFileHandle?.name || "";
-  if (!path) { toast("אין עדיין קובץ מקושר או נתיב שמור להעתקה"); return; }
+  let path = $("localFilePath").value.trim() || state.localFilePath || "";
+  if (!/[\\/]/.test(path)) {
+    const fileName = dataFileHandle?.name || "pocket-money.json";
+    const suggestion = /Android/i.test(navigator.userAgent)
+      ? "/storage/emulated/0/Download/" + fileName
+      : fileName;
+    const entered = prompt(
+      "הדפדפן חושף לאפליקציה רק את שם הקובץ (" + fileName + "), לא את הנתיב המלא.\n" +
+      "הדבק כאן את הנתיב המלא פעם אחת — הוא יישמר, ומעכשיו הכפתור יעתיק אותו בלחיצה אחת:",
+      suggestion
+    );
+    if (!entered?.trim()) { toast("לא הוזן נתיב מלא, אז לא הועתק כלום"); return; }
+    path = entered.trim();
+    state.localFilePath = path;
+    $("localFilePath").value = path;
+    save();
+  }
   try {
     await navigator.clipboard.writeText(path);
     toast("הנתיב הועתק 📋 " + path);
