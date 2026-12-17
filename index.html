@@ -569,6 +569,7 @@
         <button class="btn primary block" type="submit">שליחת בקשה לאישור הילד</button>
       </form>
       <h2 style="margin-top:22px">⏳ בקשות שממתינות לאישור</h2>
+      <button class="btn primary block" id="scanApproveBtn" type="button">📡 סריקת כרטיס ילד לאישור תנועה</button>
       <div id="parentPending"></div>
     </div>
 
@@ -2066,6 +2067,47 @@ document.querySelectorAll("nav.bottom button").forEach((b) => b.addEventListener
 document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => goto(b.dataset.goto)));
 
 /* ---------- parent creates requests ---------- */
+$("scanApproveBtn").addEventListener("click", async () => {
+  showApprovalOverlay(`
+    <div class="scan-rings"><div class="scan-card">💳</div></div>
+    <h2 style="font-size:1.6rem">אישור תנועה בסריקה</h2>
+    <p>קרבו את כרטיס הילד לטלפון… 📡</p>
+    <button class="btn" id="approveCancel" type="button">ביטול</button>`);
+  $("approveCancel").addEventListener("click", hideApprovalOverlay);
+  try {
+    const cardId = await scanCard();
+    const member = state.members.find((m) => m.cardId && m.cardId === cardId);
+    if (!member) {
+      showApprovalOverlay(`<div class="scan-success shake">🤔</div>
+        <h2 style="font-size:1.5rem">הכרטיס הזה לא רשום</h2>
+        <p>אפשר לרשום אותו כאן בעמוד ההורים.</p>`);
+      setTimeout(hideApprovalOverlay, 2600);
+      return;
+    }
+    const pending = pendingFor(member.id).filter((r) => !r.requestType);
+    if (!pending.length) {
+      showApprovalOverlay(`<div class="scan-success">🎉</div>
+        <h2 style="font-size:1.5rem">אין תנועות ממתינות ל־${escapeHtml(member.name)}</h2>`);
+      setTimeout(hideApprovalOverlay, 2400);
+      return;
+    }
+    const request = pending[0];
+    if (approveRequest(request, "card")) {
+      const remaining = pendingFor(member.id).filter((r) => !r.requestType).length;
+      showApprovalOverlay(`<div class="scan-success">✅</div>
+        <h2 style="font-size:1.7rem">${request.kind === "expense" ? "אושר! שולם" : "אושר! הכסף בארנק"} 🎉</h2>
+        <div style="font-size:2.2rem;font-weight:900">${money(request.amount)}</div>
+        <p>${escapeHtml(member.name)} · היתרה החדשה: ${money(balanceOf(member.id))}${remaining ? `<br>נשארו עוד ${remaining} תנועות ממתינות — סרקו שוב לאישור הבאה.` : ""}</p>`);
+      celebrate(request.kind === "income" ? ["🪙", "⭐", "🎉", "💰"] : ["✅", "⭐", "🎉"]);
+      setTimeout(hideApprovalOverlay, 3000);
+    } else {
+      hideApprovalOverlay();
+    }
+  } catch (err) {
+    hideApprovalOverlay();
+    toast(err.message);
+  }
+});
 $("parentKindIncome").addEventListener("click", () => { parentTxKind = "income"; renderParentTools(); });
 $("parentKindExpense").addEventListener("click", () => { parentTxKind = "expense"; renderParentTools(); });
 $("parentTxForm").addEventListener("submit", (e) => {
