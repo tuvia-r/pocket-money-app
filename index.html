@@ -473,7 +473,10 @@
     <div class="card">
       <h2>💾 שמירה לקובץ בטלפון</h2>
       <div class="file-status" id="fileStatus">בודק מה הדפדפן מאפשר…</div>
+      <label for="dataFileName">שם קובץ ה־DB</label>
+      <input id="dataFileName" type="text" placeholder="pocket-money.json" autocomplete="off" spellcheck="false">
       <button class="btn primary block" id="saveFileBtn" type="button">שמירה לקובץ במכשיר</button>
+      <p class="note">השם הזה ישמש בשמירה לקובץ חדש ובהורדת קובץ הנתונים. אם כבר מקושר קובץ בשם אחר, שינוי השם כאן לא משנה את שם הקובץ הקיים במכשיר — לחיצה על "שמירה לקובץ במכשיר" אחרי שינוי שם תיצור ותקשר קובץ חדש בשם החדש.</p>
       <label for="localFilePath">נתיב הקובץ המקומי</label>
       <input id="localFilePath" type="text" placeholder="לדוגמה: /storage/emulated/0/Download/pocket-money.json">
       <button class="btn block" id="copyFilePathBtn" type="button">📋 העתקת נתיב הקובץ</button>
@@ -607,8 +610,15 @@ function weeklyBoundaryAtOrBefore(date, day = 0, time = "08:00") {
 function nextWeeklyBoundary(from = new Date()) {
   return new Date(weeklyBoundaryAtOrBefore(from, state.weeklyDay, state.weeklyTime).getTime() + WEEK_MS);
 }
+function normalizeDataFileName(name) {
+  let clean = String(name || "").trim().replace(/[\\/:*?"<>|]/g, "-");
+  if (!clean) clean = "pocket-money.json";
+  if (!/\.json$/i.test(clean)) clean += ".json";
+  return clean;
+}
 function normalize(data) {
   data.localFilePath = typeof data.localFilePath === "string" ? data.localFilePath : "";
+  data.dataFileName = normalizeDataFileName(data.dataFileName);
   data.weeklyDay = Number.isInteger(data.weeklyDay) ? data.weeklyDay : 0;
   data.weeklyTime = /^\d{2}:\d{2}$/.test(data.weeklyTime || "") ? data.weeklyTime : "08:00";
   data.pendingRequests = Array.isArray(data.pendingRequests) ? data.pendingRequests : [];
@@ -799,7 +809,7 @@ async function writeDataFile({ silent }) {
 }
 function downloadOrShare() {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-  const name = `pocket-money-${today()}.json`;
+  const name = normalizeDataFileName(state.dataFileName);
   const file = new File([blob], name, { type: "application/json" });
   if (navigator.canShare?.({ files: [file] })) {
     navigator.share({ files: [file], title: "נתוני דמי כיס" }).catch(() => {});
@@ -863,12 +873,21 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
+$("dataFileName").addEventListener("change", (e) => {
+  state.dataFileName = normalizeDataFileName(e.target.value);
+  e.target.value = state.dataFileName;
+  save();
+  toast("שם קובץ ה־DB עודכן ל־" + state.dataFileName);
+});
 $("saveFileBtn").addEventListener("click", async () => {
-  if (dataFileHandle && await writeDataFile({ silent: false })) return;
+  const wantedName = normalizeDataFileName($("dataFileName").value || state.dataFileName);
+  state.dataFileName = wantedName;
+  $("dataFileName").value = wantedName;
+  if (dataFileHandle?.name === wantedName && await writeDataFile({ silent: false })) return;
   if (canUseFileApi()) {
     try {
       dataFileHandle = await showSaveFilePicker({
-        suggestedName: "pocket-money.json",
+        suggestedName: wantedName,
         types: [{ description: "Pocket Money data", accept: { "application/json": [".json"] } }]
       });
       await storeFileHandle(dataFileHandle);
@@ -888,7 +907,7 @@ $("localFilePath").addEventListener("change", (e) => {
 $("copyFilePathBtn").addEventListener("click", async () => {
   let path = $("localFilePath").value.trim() || state.localFilePath || "";
   if (!/[\\/]/.test(path)) {
-    const fileName = dataFileHandle?.name || "pocket-money.json";
+    const fileName = dataFileHandle?.name || normalizeDataFileName(state.dataFileName);
     const suggestion = /Android/i.test(navigator.userAgent)
       ? "/storage/emulated/0/Download/" + fileName
       : fileName;
@@ -924,6 +943,7 @@ $("openFileBtn").addEventListener("click", async () => {
       if (!Array.isArray(data.members) || !Array.isArray(data.transactions)) throw new Error("bad file");
       if (!confirm("פתיחת הקובץ תחליף את הנתונים הנוכחיים, ומעכשיו השינויים ייכתבו לקובץ הזה. להמשיך?")) return;
       state = normalize(data);
+      state.dataFileName = normalizeDataFileName(handle.name);
       dataFileHandle = handle;
       await storeFileHandle(handle);
       save(); render(); renderFileStatus();
@@ -1446,6 +1466,7 @@ function renderParentTools() {
   memberOptions($("allowanceMember"), selectedMember()?.id);
   $("weeklyDay").value = String(state.weeklyDay ?? 0);
   if (document.activeElement !== $("localFilePath")) $("localFilePath").value = state.localFilePath || "";
+  if (document.activeElement !== $("dataFileName")) $("dataFileName").value = normalizeDataFileName(state.dataFileName);
   if (document.activeElement !== $("weeklyTime")) $("weeklyTime").value = state.weeklyTime || "08:00";
   $("parentKindIncome").setAttribute("aria-pressed", String(parentTxKind === "income"));
   $("parentKindExpense").setAttribute("aria-pressed", String(parentTxKind === "expense"));
