@@ -375,6 +375,18 @@
     .print-cell .kc-back-text { font-size:3.6mm; }
     .print-cell .kc-hologram { font-size:6.5mm; }
   }
+
+  .kid-card .kc-photo-wrap {
+    position:absolute; top:24%; inset-inline-start:6%; width:27%; aspect-ratio:1;
+    border-radius:50%; overflow:hidden; border:3px solid rgba(255,255,255,.9);
+    background:rgba(255,255,255,.25); z-index:2; cursor:grab; touch-action:none;
+  }
+  .kid-card .kc-photo-wrap:active { cursor:grabbing; }
+  .kid-card .kc-photo-img {
+    width:100%; height:100%; object-fit:cover; display:block; pointer-events:none;
+    -webkit-user-drag:none; user-select:none;
+  }
+  .photo-controls { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -588,6 +600,13 @@
       <input id="cardMakerSub" type="text" maxlength="40" placeholder="לדוגמה: כרטיס דמי כיס">
       <label for="cardMakerPhoto">תמונה</label>
       <input id="cardMakerPhoto" type="file" accept="image/*">
+      <p class="note">אחרי העלאת תמונה אפשר לגרור אותה בתצוגה המקדימה כדי להזיז, ולהגדיל או להקטין עם המחוון.</p>
+      <label for="cardPhotoZoom">גודל התמונה</label>
+      <input id="cardPhotoZoom" type="range" min="1" max="2.5" step="0.05" value="1">
+      <div class="photo-controls">
+        <button class="btn block" id="cardPhotoCenterBtn" type="button">🎯 מרכוז התמונה</button>
+        <button class="btn block" id="cardPhotoResetBtn" type="button">↺ איפוס תמונה</button>
+      </div>
       <label for="cardMakerTheme">צבע הכרטיס</label>
       <select id="cardMakerTheme">
         <option value="theme-purple">סגול־ורוד</option>
@@ -1914,6 +1933,7 @@ $("parentTxSearch").addEventListener("input", renderParentTxList);
 
 /* ---------- card maker ---------- */
 let cardMakerPhotoUrl = "";
+let cardPhotoTransform = { x: 0, y: 0, scale: 1 };
 function cardMakerData() {
   const name = $("cardMakerName").value.trim() || "שם הילד";
   const sub = $("cardMakerSub").value.trim() || "כרטיס דמי כיס";
@@ -1938,7 +1958,7 @@ function cardMakerData() {
 function cardFrontHtml() {
   const { name, sub, member, number } = cardMakerData();
   const photo = cardMakerPhotoUrl
-    ? `<img class="kc-photo" src="${cardMakerPhotoUrl}" alt="">`
+    ? `<span class="kc-photo-wrap" title="גררו כדי להזיז את התמונה"><img class="kc-photo-img" src="${cardMakerPhotoUrl}" alt="" style="transform:translate(${cardPhotoTransform.x}%,${cardPhotoTransform.y}%) scale(${cardPhotoTransform.scale})"></span>`
     : `<div class="kc-initial">${escapeHtml(name.slice(0, 1))}</div>`;
   return `<div class="kid-card ${$("cardMakerTheme").value}">
     <div class="kc-top"><span class="kc-brand">💰 POCKET MONEY</span><span class="kc-waves">)))</span></div>
@@ -2002,6 +2022,45 @@ $("cardMakerPhoto").addEventListener("change", (e) => {
     renderCardPreview();
   };
   reader.readAsDataURL(file);
+});
+function applyCardPhotoTransform() {
+  document.querySelectorAll("#cardPreview .kc-photo-img").forEach((img) => {
+    img.style.transform = `translate(${cardPhotoTransform.x}%,${cardPhotoTransform.y}%) scale(${cardPhotoTransform.scale})`;
+  });
+}
+$("cardPhotoZoom").addEventListener("input", (e) => {
+  cardPhotoTransform.scale = Number(e.target.value) || 1;
+  applyCardPhotoTransform();
+});
+$("cardPhotoCenterBtn").addEventListener("click", () => {
+  cardPhotoTransform.x = 0; cardPhotoTransform.y = 0;
+  applyCardPhotoTransform();
+  toast("התמונה מורכזה 🎯");
+});
+$("cardPhotoResetBtn").addEventListener("click", () => {
+  cardPhotoTransform = { x: 0, y: 0, scale: 1 };
+  $("cardPhotoZoom").value = "1";
+  applyCardPhotoTransform();
+});
+// Drag the photo inside its circle in the preview.
+$("cardPreview").addEventListener("pointerdown", (e) => {
+  const wrap = e.target.closest(".kc-photo-wrap");
+  if (!wrap) return;
+  e.preventDefault();
+  const rect = wrap.getBoundingClientRect();
+  const startX = e.clientX, startY = e.clientY;
+  const origin = { ...cardPhotoTransform };
+  const move = (ev) => {
+    cardPhotoTransform.x = Math.max(-60, Math.min(60, origin.x + (ev.clientX - startX) / rect.width * 100));
+    cardPhotoTransform.y = Math.max(-60, Math.min(60, origin.y + (ev.clientY - startY) / rect.height * 100));
+    applyCardPhotoTransform();
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
 });
 $("printCardBtn").addEventListener("click", () => {
   const copies = Number($("cardMakerCopies").value) || 1;
