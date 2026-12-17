@@ -6,10 +6,10 @@
   connection or external dependency. Open it in a browser and it behaves like
   a small mobile app with Home / History / Goal / Parent views.
 
-  Data is kept in this browser's localStorage. In browsers that support the
-  File System Access API, the Parent view can also link a real JSON file on
+  Data is kept in a SQLite database (sql.js) stored in IndexedDB. In browsers that support the
+  File System Access API, the Parent view can also link a real SQLite file on
   the device and keep writing the data to it; elsewhere the same button falls
-  back to downloading/sharing the JSON file, because a web page may not write
+  back to downloading/sharing the SQLite file, because a web page may not write
   to arbitrary device files silently.
 
   Kept from the original pocket-money-tracker-rfid: family members,
@@ -474,18 +474,14 @@
       <h2>💾 שמירה לקובץ בטלפון</h2>
       <div class="file-status" id="fileStatus">בודק מה הדפדפן מאפשר…</div>
       <label for="dataFileName">שם קובץ ה־DB</label>
-      <input id="dataFileName" type="text" placeholder="pocket-money.json" autocomplete="off" spellcheck="false">
+      <input id="dataFileName" type="text" placeholder="pocket-money.sqlite" autocomplete="off" spellcheck="false">
       <button class="btn primary block" id="saveFileBtn" type="button">שמירה לקובץ במכשיר</button>
       <p class="note">השם הזה ישמש בשמירה לקובץ חדש ובהורדת קובץ הנתונים. אם כבר מקושר קובץ בשם אחר, שינוי השם כאן לא משנה את שם הקובץ הקיים במכשיר — לחיצה על "שמירה לקובץ במכשיר" אחרי שינוי שם תיצור ותקשר קובץ חדש בשם החדש.</p>
-      <label for="localFilePath">נתיב הקובץ המקומי</label>
-      <input id="localFilePath" type="text" placeholder="לדוגמה: /storage/emulated/0/Download/pocket-money.json">
-      <button class="btn block" id="copyFilePathBtn" type="button">📋 העתקת נתיב הקובץ</button>
-      <p class="note">הדפדפן לא חושף לאפליקציה את הנתיב המלא של קובץ מקושר, מטעמי פרטיות — רק את שמו. אפשר להדביק כאן את הנתיב פעם אחת, והכפתור יעתיק אותו בכל פעם. אם השדה ריק, הכפתור יבקש להדביק את הנתיב המלא פעם אחת וישמור אותו.</p>
       <button class="btn block" id="openFileBtn" type="button">פתיחת קובץ נתונים קיים</button>
-      <input class="hidden" id="importFile" type="file" accept="application/json">
+      <input class="hidden" id="importFile" type="file" accept=".sqlite,.db,.json,application/vnd.sqlite3,application/json">
       <p class="note">
         הנתונים תמיד נשמרים אוטומטית בדפדפן. אם הדפדפן תומך בכך, אפשר לקשר
-        קובץ JSON אמיתי במכשיר — ומאז כל שינוי ייכתב גם אליו. אם לא, הכפתור
+        קובץ SQLite אמיתי במכשיר — ומאז כל שינוי ייכתב גם אליו. אם לא, הכפתור
         יוריד או ישתף את קובץ הנתונים, כי דף אינטרנט לא רשאי לכתוב לקבצים
         במכשיר בלי אישור.
       </p>
@@ -535,6 +531,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <div class="fx" id="fx" aria-hidden="true"></div>
 
+<script src="sql-wasm.js"></script>
 <script>
 "use strict";
 
@@ -612,12 +609,12 @@ function nextWeeklyBoundary(from = new Date()) {
 }
 function normalizeDataFileName(name) {
   let clean = String(name || "").trim().replace(/[\\/:*?"<>|]/g, "-");
-  if (!clean) clean = "pocket-money.json";
-  if (!/\.json$/i.test(clean)) clean += ".json";
+  if (!clean) clean = "pocket-money.sqlite";
+  if (/\.json$/i.test(clean)) clean = clean.replace(/\.json$/i, ".sqlite");
+  if (!/\.(sqlite|db)$/i.test(clean)) clean += ".sqlite";
   return clean;
 }
 function normalize(data) {
-  data.localFilePath = typeof data.localFilePath === "string" ? data.localFilePath : "";
   data.dataFileName = normalizeDataFileName(data.dataFileName);
   data.weeklyDay = Number.isInteger(data.weeklyDay) ? data.weeklyDay : 0;
   data.weeklyTime = /^\d{2}:\d{2}$/.test(data.weeklyTime || "") ? data.weeklyTime : "08:00";
@@ -744,17 +741,237 @@ function celebrate(symbols) {
   }
 }
 
-/* ---------- persistence: browser storage + optional real file ---------- */
+/* ---------- persistence: SQLite (sql.js) in IndexedDB + optional real file ---------- */
+
+/* sqlite-persistence:start */
+let sqlDb = null;
+let sqliteReady = null;
+let syncedRows = new Map();
+let persistTimer = null;
+let persistChain = Promise.resolve();
+
+const SQLITE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS members (
+  id TEXT PRIMARY KEY, name TEXT, type TEXT, card_id TEXT, color TEXT,
+  goal_name TEXT, goal_amount REAL, allowance_amount REAL,
+  interest_rate REAL, locked_interest_rate REAL, last_weekly_at TEXT,
+  data_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS transactions (
+  id TEXT PRIMARY KEY, member_id TEXT NOT NULL, kind TEXT, category TEXT,
+  amount REAL, description TEXT, store TEXT, date TEXT, data_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_transactions_member_date ON transactions(member_id, date);
+CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
+CREATE TABLE IF NOT EXISTS pending_requests (
+  id TEXT PRIMARY KEY, member_id TEXT, kind TEXT, amount REAL, status TEXT,
+  created_at TEXT, data_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS locks (
+  id TEXT PRIMARY KEY, member_id TEXT, amount REAL, status TEXT,
+  start_at TEXT, unlock_at TEXT, data_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS loans (
+  id TEXT PRIMARY KEY, member_id TEXT, principal REAL, outstanding REAL,
+  status TEXT, created_at TEXT, data_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pending_member ON pending_requests(member_id, status);
+CREATE INDEX IF NOT EXISTS idx_locks_member ON locks(member_id, status);
+CREATE INDEX IF NOT EXISTS idx_loans_member ON loans(member_id, status);
+`;
+
+function sqliteRowsForState(data) {
+  const settings = { ...data };
+  delete settings.members; delete settings.transactions;
+  delete settings.pendingRequests; delete settings.locks; delete settings.loans;
+  delete settings.localFilePath;
+  return {
+    settings: Object.entries(settings).map(([key, value]) => ({
+      id: key, values: [key, JSON.stringify(value ?? null)]
+    })),
+    members: (data.members || []).map((m) => ({
+      id: m.id,
+      values: [m.id, m.name || "", m.type || "child", m.cardId || "", m.color || "",
+        m.goalName || "", Number(m.goalAmount) || 0, Number(m.allowanceAmount) || 0,
+        Number(m.interestRate) || 0, Number(m.lockedInterestRate) || 0,
+        m.lastWeeklyAt || "", JSON.stringify(m)]
+    })),
+    transactions: (data.transactions || []).map((t) => ({
+      id: t.id,
+      values: [t.id, t.memberId, t.kind || "", t.category || "", Number(t.amount) || 0,
+        t.description || "", t.store || "", t.date || "", JSON.stringify(t)]
+    })),
+    pending_requests: (data.pendingRequests || []).map((r) => ({
+      id: r.id,
+      values: [r.id, r.memberId || "", r.kind || "", Number(r.amount) || 0,
+        r.status || "", r.createdAt || "", JSON.stringify(r)]
+    })),
+    locks: (data.locks || []).map((l) => ({
+      id: l.id,
+      values: [l.id, l.memberId || "", Number(l.amount) || 0, l.status || "",
+        l.startAt || "", l.unlockAt || "", JSON.stringify(l)]
+    })),
+    loans: (data.loans || []).map((l) => ({
+      id: l.id,
+      values: [l.id, l.memberId || "", Number(l.principal) || 0,
+        Number(l.outstanding) || 0, l.status || "", l.createdAt || "", JSON.stringify(l)]
+    }))
+  };
+}
+const SQLITE_TABLES = {
+  settings: "INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)",
+  members: "INSERT OR REPLACE INTO members(id,name,type,card_id,color,goal_name,goal_amount,allowance_amount,interest_rate,locked_interest_rate,last_weekly_at,data_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+  transactions: "INSERT OR REPLACE INTO transactions(id,member_id,kind,category,amount,description,store,date,data_json) VALUES (?,?,?,?,?,?,?,?,?)",
+  pending_requests: "INSERT OR REPLACE INTO pending_requests(id,member_id,kind,amount,status,created_at,data_json) VALUES (?,?,?,?,?,?,?)",
+  locks: "INSERT OR REPLACE INTO locks(id,member_id,amount,status,start_at,unlock_at,data_json) VALUES (?,?,?,?,?,?,?)",
+  loans: "INSERT OR REPLACE INTO loans(id,member_id,principal,outstanding,status,created_at,data_json) VALUES (?,?,?,?,?,?,?)"
+};
+function syncStateToDb() {
+  if (!sqlDb) return false;
+  const tables = sqliteRowsForState(state);
+  sqlDb.run("BEGIN");
+  try {
+    for (const [table, rows] of Object.entries(tables)) {
+      const seen = new Set();
+      const stmt = sqlDb.prepare(SQLITE_TABLES[table]);
+      try {
+        for (const row of rows) {
+          const key = table + ":" + row.id;
+          seen.add(key);
+          const fingerprint = JSON.stringify(row.values);
+          if (syncedRows.get(key) !== fingerprint) {
+            stmt.run(row.values);
+            syncedRows.set(key, fingerprint);
+          }
+        }
+      } finally { stmt.free(); }
+      const deleteStmt = sqlDb.prepare(`DELETE FROM ${table} WHERE ${table === "settings" ? "key" : "id"} = ?`);
+      try {
+        for (const key of [...syncedRows.keys()]) {
+          if (key.startsWith(table + ":") && !seen.has(key)) {
+            deleteStmt.run([key.slice(table.length + 1)]);
+            syncedRows.delete(key);
+          }
+        }
+      } finally { deleteStmt.free(); }
+    }
+    sqlDb.run("COMMIT");
+    return true;
+  } catch (err) {
+    try { sqlDb.run("ROLLBACK"); } catch {}
+    syncedRows = new Map();
+    throw err;
+  }
+}
+function queryAll(db, sql) {
+  const stmt = db.prepare(sql);
+  const rows = [];
+  try { while (stmt.step()) rows.push(stmt.getAsObject()); }
+  finally { stmt.free(); }
+  return rows;
+}
+function stateFromDb(db) {
+  db.run(SQLITE_SCHEMA);
+  const data = {};
+  for (const row of queryAll(db, "SELECT key, value FROM settings")) {
+    try { data[row.key] = JSON.parse(row.value); } catch { data[row.key] = row.value; }
+  }
+  const read = (table) => queryAll(db, `SELECT data_json FROM ${table}`)
+    .map((row) => JSON.parse(row.data_json));
+  data.members = read("members");
+  data.transactions = read("transactions");
+  data.pendingRequests = read("pending_requests");
+  data.locks = read("locks");
+  data.loans = read("loans");
+  if (!Array.isArray(data.members) || !Array.isArray(data.transactions)) {
+    throw new Error("bad sqlite db");
+  }
+  return normalize(data);
+}
+function refreshSyncedRows() {
+  syncedRows = new Map();
+  const tables = sqliteRowsForState(state);
+  for (const [table, rows] of Object.entries(tables)) {
+    for (const row of rows) {
+      syncedRows.set(table + ":" + row.id, JSON.stringify(row.values));
+    }
+  }
+}
+function exportDbBytes() {
+  syncStateToDb();
+  return sqlDb.export();
+}
+/* sqlite-persistence:end */
 
 function save() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  writeDataFile({ silent: true }); // no-op unless a file is linked & permitted
+  if (!sqlDb) {
+    // SQLite still loading (or unavailable): keep a JSON safety copy until
+    // the database is ready, then it is migrated and removed.
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+    return;
+  }
+  try { syncStateToDb(); } catch (err) { console.error(err); return; }
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => { persistDb().catch(() => {}); }, 200);
+}
+async function persistDb() {
+  if (!sqlDb) return false;
+  const run = async () => {
+    const bytes = exportDbBytes();
+    const db = await idb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("data", "readwrite");
+      tx.objectStore("data").put(bytes, "sqliteDb");
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    });
+    try { localStorage.removeItem(STORAGE_KEY); } catch {}
+    await writeDataFile({ silent: true, bytes });
+    return true;
+  };
+  persistChain = persistChain.then(run, run);
+  return persistChain;
+}
+async function loadDbBytes() {
+  const db = await idb();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction("data").objectStore("data").get("sqliteDb");
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function initSqlite() {
+  if (sqliteReady) return sqliteReady;
+  sqliteReady = (async () => {
+    const SQL = await initSqlJs({ locateFile: (file) => file });
+    window.__SQL = SQL;
+    let bytes = null;
+    try { bytes = await loadDbBytes(); } catch {}
+    if (bytes?.length) {
+      sqlDb = new SQL.Database(new Uint8Array(bytes));
+      state = stateFromDb(sqlDb);
+      refreshSyncedRows();
+    } else {
+      sqlDb = new SQL.Database();
+      sqlDb.run(SQLITE_SCHEMA);
+      // state already holds migrated legacy JSON (or seed) from load()
+      syncedRows = new Map();
+      syncStateToDb();
+      await persistDb();
+    }
+    return sqlDb;
+  })();
+  return sqliteReady;
 }
 
 function idb() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open("pocketMoneyStandalone", 1);
-    req.onupgradeneeded = () => req.result.createObjectStore("handles");
+    const req = indexedDB.open("pocketMoneyStandalone", 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("handles")) db.createObjectStore("handles");
+      if (!db.objectStoreNames.contains("data")) db.createObjectStore("data");
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -789,15 +1006,15 @@ async function ensureFilePermission(handle, request) {
   if (request && await handle.requestPermission(opts) === "granted") return true;
   return false;
 }
-async function writeDataFile({ silent }) {
-  if (!dataFileHandle) return false;
+async function writeDataFile({ silent, bytes = null }) {
+  if (!dataFileHandle || !sqlDb) return false;
   try {
     if (!await ensureFilePermission(dataFileHandle, !silent)) {
       if (!silent) toast("צריך לאשר גישה לקובץ כדי לכתוב אליו");
       return false;
     }
     const writable = await dataFileHandle.createWritable();
-    await writable.write(JSON.stringify(state, null, 2));
+    await writable.write(new Blob([bytes || exportDbBytes()], { type: "application/vnd.sqlite3" }));
     await writable.close();
     if (!silent) toast(`נשמר לקובץ ${dataFileHandle.name} 💾`);
     renderFileStatus();
@@ -807,10 +1024,11 @@ async function writeDataFile({ silent }) {
     return false;
   }
 }
-function downloadOrShare() {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+async function downloadOrShare() {
+  await initSqlite();
+  const blob = new Blob([exportDbBytes()], { type: "application/vnd.sqlite3" });
   const name = normalizeDataFileName(state.dataFileName);
-  const file = new File([blob], name, { type: "application/json" });
+  const file = new File([blob], name, { type: "application/vnd.sqlite3" });
   if (navigator.canShare?.({ files: [file] })) {
     navigator.share({ files: [file], title: "נתוני דמי כיס" }).catch(() => {});
     return;
@@ -820,7 +1038,7 @@ function downloadOrShare() {
   a.download = name;
   a.click();
   URL.revokeObjectURL(a.href);
-  toast("קובץ הנתונים הורד למכשיר 💾");
+  toast("קובץ ה־SQLite הורד למכשיר 💾");
 }
 function renderFileStatus() {
   const el = $("fileStatus");
@@ -888,7 +1106,7 @@ $("saveFileBtn").addEventListener("click", async () => {
     try {
       dataFileHandle = await showSaveFilePicker({
         suggestedName: wantedName,
-        types: [{ description: "Pocket Money data", accept: { "application/json": [".json"] } }]
+        types: [{ description: "Pocket Money SQLite database", accept: { "application/vnd.sqlite3": [".sqlite", ".db"] } }]
       });
       await storeFileHandle(dataFileHandle);
       await writeDataFile({ silent: false });
@@ -900,49 +1118,38 @@ $("saveFileBtn").addEventListener("click", async () => {
   }
   downloadOrShare();
 });
-$("localFilePath").addEventListener("change", (e) => {
-  state.localFilePath = e.target.value.trim();
-  save();
-});
-$("copyFilePathBtn").addEventListener("click", async () => {
-  let path = $("localFilePath").value.trim() || state.localFilePath || "";
-  if (!/[\\/]/.test(path)) {
-    const fileName = dataFileHandle?.name || normalizeDataFileName(state.dataFileName);
-    const suggestion = /Android/i.test(navigator.userAgent)
-      ? "/storage/emulated/0/Download/" + fileName
-      : fileName;
-    const entered = prompt(
-      "הדפדפן חושף לאפליקציה רק את שם הקובץ (" + fileName + "), לא את הנתיב המלא.\n" +
-      "הדבק כאן את הנתיב המלא פעם אחת — הוא יישמר, ומעכשיו הכפתור יעתיק אותו בלחיצה אחת:",
-      suggestion
-    );
-    if (!entered?.trim()) { toast("לא הוזן נתיב מלא, אז לא הועתק כלום"); return; }
-    path = entered.trim();
-    state.localFilePath = path;
-    $("localFilePath").value = path;
-    save();
+async function parseDataFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const header = new TextDecoder().decode(bytes.slice(0, 15));
+  if (header.startsWith("SQLite format 3")) {
+    await initSqlite();
+    const db = new window.__SQL.Database(bytes);
+    try { return stateFromDb(db); } finally { db.close(); }
   }
-  try {
-    await navigator.clipboard.writeText(path);
-    toast("הנתיב הועתק 📋 " + path);
-  } catch {
-    const input = $("localFilePath");
-    if (!input.value) input.value = path;
-    input.focus(); input.select();
-    document.execCommand?.("copy");
-    toast("הנתיב סומן להעתקה 📋 " + path);
-  }
-});
+  const data = JSON.parse(new TextDecoder().decode(bytes));
+  if (!Array.isArray(data.members) || !Array.isArray(data.transactions)) throw new Error("bad file");
+  return normalize(data);
+}
+async function adoptImportedData(data) {
+  await initSqlite();
+  state = normalize(data);
+  syncedRows = new Map();
+  // Rebuild from scratch so no rows from the previous data survive.
+  sqlDb.run("DELETE FROM settings; DELETE FROM members; DELETE FROM transactions;" +
+            "DELETE FROM pending_requests; DELETE FROM locks; DELETE FROM loans;");
+  syncStateToDb();
+  await persistDb();
+}
 $("openFileBtn").addEventListener("click", async () => {
   if (canUseFileApi()) {
     try {
       const [handle] = await showOpenFilePicker({
-        types: [{ description: "Pocket Money data", accept: { "application/json": [".json"] } }]
+        types: [{ description: "Pocket Money SQLite database", accept: { "application/vnd.sqlite3": [".sqlite", ".db"] } }]
       });
-      const data = JSON.parse(await (await handle.getFile()).text());
-      if (!Array.isArray(data.members) || !Array.isArray(data.transactions)) throw new Error("bad file");
+      const file = await handle.getFile();
+      const data = await parseDataFile(file);
       if (!confirm("פתיחת הקובץ תחליף את הנתונים הנוכחיים, ומעכשיו השינויים ייכתבו לקובץ הזה. להמשיך?")) return;
-      state = normalize(data);
+      await adoptImportedData(data);
       state.dataFileName = normalizeDataFileName(handle.name);
       dataFileHandle = handle;
       await storeFileHandle(handle);
@@ -961,10 +1168,10 @@ $("importFile").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    const data = JSON.parse(await file.text());
-    if (!Array.isArray(data.members) || !Array.isArray(data.transactions)) throw new Error("bad file");
+    const data = await parseDataFile(file);
     if (!confirm("הייבוא יחליף את כל הנתונים הנוכחיים. להמשיך?")) return;
-    state = normalize(data);
+    await adoptImportedData(data);
+    state.dataFileName = normalizeDataFileName(file.name);
     processWeekly();
     save(); render(); toast("הנתונים יובאו בהצלחה");
   } catch { toast("קובץ הייבוא אינו תקין"); }
@@ -1465,7 +1672,6 @@ function renderParentTools() {
   memberOptions($("cardMember"), selectedMember()?.id);
   memberOptions($("allowanceMember"), selectedMember()?.id);
   $("weeklyDay").value = String(state.weeklyDay ?? 0);
-  if (document.activeElement !== $("localFilePath")) $("localFilePath").value = state.localFilePath || "";
   if (document.activeElement !== $("dataFileName")) $("dataFileName").value = normalizeDataFileName(state.dataFileName);
   if (document.activeElement !== $("weeklyTime")) $("weeklyTime").value = state.weeklyTime || "08:00";
   $("parentKindIncome").setAttribute("aria-pressed", String(parentTxKind === "income"));
@@ -1763,25 +1969,29 @@ $("scanForMemberBtn").addEventListener("click", async () => {
 
 /* ---------- init ---------- */
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
-const weeklySummaries = processWeekly();
-const loanInterestEvents = processLoanInterest();
-const maturedLocks = processLocks();
-save();
-render();
-if (maturedLocks.length) {
-  celebrate(["🔓", "🎉", "⭐"]);
-  toast("נעילה הסתיימה והכסף שוחרר! 🔓 " + maturedLocks.map((l) => money(l.amount)).join(" + "));
-}
-if (loanInterestEvents.length) {
-  toast("התווספה ריבית הלוואה שבועית של 15% 🏦 החוב עכשיו " +
-    loanInterestEvents.map((x) => money(x.outstanding)).join(" + "));
-}
-if (weeklySummaries.length) {
-  celebrate(["🪙", "🌱", "🎉"]);
-  toast("דמי כיס וריבית שבועיים נכנסו! " + weeklySummaries.join(" · "));
-}
-renderFileStatus();
-restoreFileHandle();
+(async () => {
+  try { await initSqlite(); }
+  catch (err) { console.error("SQLite init failed, falling back to browser storage", err); }
+  const weeklySummaries = processWeekly();
+  const loanInterestEvents = processLoanInterest();
+  const maturedLocks = processLocks();
+  save();
+  render();
+  if (maturedLocks.length) {
+    celebrate(["🔓", "🎉", "⭐"]);
+    toast("נעילה הסתיימה והכסף שוחרר! 🔓 " + maturedLocks.map((l) => money(l.amount)).join(" + "));
+  }
+  if (loanInterestEvents.length) {
+    toast("התווספה ריבית הלוואה שבועית של 15% 🏦 החוב עכשיו " +
+      loanInterestEvents.map((x) => money(x.outstanding)).join(" + "));
+  }
+  if (weeklySummaries.length) {
+    celebrate(["🪙", "🌱", "🎉"]);
+    toast("דמי כיס וריבית שבועיים נכנסו! " + weeklySummaries.join(" · "));
+  }
+  renderFileStatus();
+  restoreFileHandle();
+})();
 </script>
 </body>
 </html>
